@@ -69,7 +69,11 @@ COPY server/ ./server/
 COPY public/ ./public/
 COPY scripts/check-runtime-deps.mjs ./scripts/
 
-# Daten-Volume-Verzeichnisse anlegen (Permissions werden zur Laufzeit gesetzt)
+# Das gebuendelte Vorrat-Barcode-Modul (modules/pantry-scan im Repo). Es liegt
+# unter /opt und nicht in /app/modules: Deployments koennen /app/modules als
+# Volume ueberlagern, und ein Overlay dort soll das gebuendelte Modul nicht
+# verdecken - der Entrypoint syncet es bei jedem Root-Start nach /app/modules.
+COPY modules/pantry-scan /opt/bundled-modules/pantry-scan
 RUN mkdir -p /data /backups /app/modules /documents
 
 # Container-Default für das Backup-Ziel. Ohne diesen ENV fällt die App auf ihren

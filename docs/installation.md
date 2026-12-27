@@ -5,7 +5,7 @@ Three quick ways to get Yuvomi running from scratch. Every way, app stores and H
 ### Web Installer (recommended, all platforms)
 
 ```bash
-git clone https://github.com/ulsklyc/yuvomi.git && cd yuvomi
+git clone https://github.com/artificialai223/yuvomi.git && cd yuvomi
 node tools/installer/install-server.js
 # Open http://localhost:8090
 ```
@@ -15,7 +15,7 @@ Requires Node.js 24.12 or newer on the host. The browser-based wizard is fully l
 ### CLI Installer (Linux / macOS)
 
 ```bash
-git clone https://github.com/ulsklyc/yuvomi.git && cd yuvomi
+git clone https://github.com/artificialai223/yuvomi.git && cd yuvomi
 bash install.sh
 ```
 
@@ -43,8 +43,8 @@ bash install.sh --env-file /path/to/.env
 ### Manual (Docker or Podman, no clone required)
 
 ```bash
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/docker-compose.yml
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/.env.example
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/docker-compose.yml
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/.env.example
 cp .env.example .env
 openssl rand -hex 32   # SESSION_SECRET
 openssl rand -hex 32   # DB_ENCRYPTION_KEY
@@ -64,8 +64,8 @@ docker compose up -d
 adds the SELinux `:Z` relabel so the rootless container can write to its volumes:
 
 ```bash
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/podman-compose.yml
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/.env.example
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/podman-compose.yml
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/.env.example
 cp .env.example .env
 openssl rand -hex 32   # SESSION_SECRET
 openssl rand -hex 32   # DB_ENCRYPTION_KEY
@@ -232,7 +232,7 @@ Requires Node.js 24.12 or newer and Docker or Podman on the host.
 #### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/ulsklyc/yuvomi.git
+git clone https://github.com/artificialai223/yuvomi.git
 cd yuvomi
 ```
 
@@ -271,8 +271,8 @@ A ready-to-use Docker image is published to the GitHub Container Registry on eve
 #### 1. Download the Compose File and Example Config
 
 ```bash
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/docker-compose.yml
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/.env.example
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/docker-compose.yml
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/.env.example
 ```
 
 #### 2. Configure Environment Variables
@@ -303,12 +303,12 @@ That prints **two** values: paste one as `SESSION_SECRET` and the other as `DB_E
 docker compose up -d
 ```
 
-Docker pulls `ghcr.io/ulsklyc/yuvomi:latest` automatically. Nothing to build or install on the host, not even Node.js; the image carries the built app.
+Docker pulls `ghcr.io/artificialai223/yuvomi:latest` automatically. Nothing to build or install on the host, not even Node.js; the image carries the built app.
 
 > **Pinning a version.** Every release is also published under its exact version (`2.103.0`, never
 > moved). Two tags move: `2.102` follows the latest patch of that minor, `main` the current
 > development state. To pin production to a known-good release,
-> set `image: ghcr.io/ulsklyc/yuvomi:2.103.0` in your compose file and bump it
+> set `image: ghcr.io/artificialai223/yuvomi:2.103.0` in your compose file and bump it
 > deliberately; `latest` always points at the newest release.
 >
 > **Going back to an earlier release** is the same move in reverse: pin the previous tag and
@@ -324,16 +324,16 @@ Docker pulls `ghcr.io/ulsklyc/yuvomi:latest` automatically. Nothing to build or 
 > image you are about to run is one GitHub built from a release tag of this repository:
 >
 > ```bash
-> cosign verify ghcr.io/ulsklyc/yuvomi:2.103.0 \
+> cosign verify ghcr.io/artificialai223/yuvomi:2.103.0 \
 >   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
->   --certificate-identity-regexp '^https://github.com/ulsklyc/yuvomi/.github/workflows/docker-publish.yml@refs/tags/v'
+>   --certificate-identity-regexp '^https://github.com/artificialai223/yuvomi/.github/workflows/docker-publish.yml@refs/tags/v'
 > ```
 >
 > A passing check prints the certificate's claims, including the tag it was built from;
 > anything else means the image is not one this repository released. The `main` tag is
 > signed too, under `refs/heads/main`, which the pattern above deliberately excludes. Tags
 > published before September 2026 carry no signature. Provenance and SBOM travel inside the
-> image: `docker buildx imagetools inspect ghcr.io/ulsklyc/yuvomi:2.103.0 --format '{{ json .Provenance }}'`.
+> image: `docker buildx imagetools inspect ghcr.io/artificialai223/yuvomi:2.103.0 --format '{{ json .Provenance }}'`.
 
 > **Verify a release tarball.** Releases from November 2026 on also carry the app as a tarball,
 > `yuvomi-<version>-dist.tar.gz` (one top-level folder `yuvomi-<version>/`), next to a
@@ -342,10 +342,10 @@ Docker pulls `ghcr.io/ulsklyc/yuvomi:latest` automatically. Nothing to build or 
 > install from it. If you install from the tarball yourself, check it before you unpack it:
 >
 > ```bash
-> gh release download v<version> --repo ulsklyc/yuvomi --pattern 'yuvomi-*-dist.tar.gz' --pattern SHA256SUMS
+> gh release download v<version> --repo artificialai223/yuvomi --pattern 'yuvomi-*-dist.tar.gz' --pattern SHA256SUMS
 > sha256sum -c SHA256SUMS
-> gh attestation verify yuvomi-<version>-dist.tar.gz -R ulsklyc/yuvomi \
->   --signer-workflow ulsklyc/yuvomi/.github/workflows/release-assets.yml \
+> gh attestation verify yuvomi-<version>-dist.tar.gz -R artificialai223/yuvomi \
+>   --signer-workflow artificialai223/yuvomi/.github/workflows/release-assets.yml \
 >   --source-ref refs/tags/v<version>
 > ```
 >
@@ -364,7 +364,7 @@ Continue with [Step 4 — Verify](#4-verify-the-container-is-running).
 #### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/ulsklyc/yuvomi.git
+git clone https://github.com/artificialai223/yuvomi.git
 cd yuvomi
 ```
 
@@ -542,7 +542,7 @@ Every other variable is optional and falls back to the default shown in the file
 
 #### Git / GitOps stack
 
-**Stacks → Add stack → Repository**, repository `https://github.com/ulsklyc/yuvomi`, branch `main`, and set the **Compose path** to:
+**Stacks → Add stack → Repository**, repository `https://github.com/artificialai223/yuvomi`, branch `main`, and set the **Compose path** to:
 
 ```
 docs/docker-compose.portainer.yml
@@ -590,7 +590,7 @@ sudo yunohost app install https://github.com/ulsklyc/yuvomi_ynh
 
 #### 2. Answer the Install Questions
 
-Pick a domain or subdomain of its own, for example `family.example.com`: Yuvomi cannot run under a sub path yet ([discussion #2231](https://github.com/ulsklyc/yuvomi/discussions/2231)). Then pick the YunoHost user who becomes the Yuvomi administrator and give that account a password; it is separate from the YunoHost password. Keep the app public (visitors), so the installed app on phones, calendar feeds and API tokens work outside the YunoHost portal.
+Pick a domain or subdomain of its own, for example `family.example.com`: Yuvomi cannot run under a sub path yet ([discussion #2231](https://github.com/artificialai223/yuvomi/discussions/2231)). Then pick the YunoHost user who becomes the Yuvomi administrator and give that account a password; it is separate from the YunoHost password. Keep the app public (visitors), so the installed app on phones, calendar feeds and API tokens work outside the YunoHost portal.
 
 #### 3. Open Yuvomi
 

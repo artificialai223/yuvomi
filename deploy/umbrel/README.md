@@ -51,7 +51,7 @@ backwards" vergleicht beim `release`-Ereignis mit dem höchsten veröffentlichte
 stabilen Release und überspringt ältere Versionen. Manueller Fallback, auch für
 einen gewollten Rückschritt:
 `workflow_dispatch` (optionaler `version`-Input), oder Digest von Hand über
-`docker buildx imagetools inspect ghcr.io/ulsklyc/yuvomi:<version>` holen.
+`docker buildx imagetools inspect ghcr.io/artificialai223/yuvomi:<version>` holen.
 
 **Drei Felder dieses Spiegels laufen zwangsläufig hinterher.** Der Workflow schreibt
 nur Upstream, nie diesen Ordner. `version`, das Image-Tag samt Digest und

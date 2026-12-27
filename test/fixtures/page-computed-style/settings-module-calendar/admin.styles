@@ -3809,7 +3809,7 @@ main#component-root
                                     border-top-right-radius: 9999px
                                     border-bottom-right-radius: 9999px
                                     border-bottom-left-radius: 9999px
-                                    background-color: rgb(239, 239, 239)
+                                    background-color: rgb(240, 240, 240)
                                     opacity: 0
                                     cursor: pointer
                                   i.icon-sm
@@ -4946,7 +4946,7 @@ main#component-root
                                   border-top-right-radius: 9999px
                                   border-bottom-right-radius: 9999px
                                   border-bottom-left-radius: 9999px
-                                  background-color: rgb(239, 239, 239)
+                                  background-color: rgb(240, 240, 240)
                                   opacity: 0
                                   cursor: pointer
                                 i.icon-sm
@@ -8220,7 +8220,7 @@ main#component-root
                                   border-top-right-radius: 9999px
                                   border-bottom-right-radius: 9999px
                                   border-bottom-left-radius: 9999px
-                                  background-color: rgb(239, 239, 239)
+                                  background-color: rgb(240, 240, 240)
                                   opacity: 0
                                   cursor: pointer
                                 i.icon-sm
@@ -8909,7 +8909,7 @@ main#component-root
                                   border-top-right-radius: 9999px
                                   border-bottom-right-radius: 9999px
                                   border-bottom-left-radius: 9999px
-                                  background-color: rgb(239, 239, 239)
+                                  background-color: rgb(240, 240, 240)
                                   opacity: 0
                                   cursor: pointer
                                 i.icon-sm

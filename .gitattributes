@@ -8,3 +8,10 @@
 # stores each CREATE statement with the line endings it was given: a CRLF
 # checkout would change the schema fingerprint (server/db/baseline.ts).
 server/migrations/baseline.sql text eol=lf
+
+# Images and fonts are binary: text=auto guessed otherwise and the LF
+# normalization mangled them (CRLF rewrite + a UTF-8 BOM prefix).
+*.png binary
+*.webp binary
+*.ico binary
+*.woff2 binary

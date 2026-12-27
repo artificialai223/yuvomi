@@ -11,10 +11,10 @@
   </p>
 
   <p>
-    <a href="https://github.com/ulsklyc/yuvomi/releases"><img src="https://img.shields.io/github/v/release/ulsklyc/yuvomi?style=flat-square&color=6C3AED&label=release" alt="Neuestes Release"></a>
-    <a href="https://github.com/ulsklyc/yuvomi/stargazers"><img src="https://img.shields.io/github/stars/ulsklyc/yuvomi?style=flat-square&color=6C3AED&label=stars" alt="GitHub-Sterne"></a>
-    <a href="https://github.com/ulsklyc/yuvomi/pkgs/container/yuvomi"><img src="https://img.shields.io/badge/image-ghcr.io%2Fulsklyc%2Fyuvomi-6C3AED?style=flat-square" alt="Container-Image ghcr.io/ulsklyc/yuvomi"></a>
-    <a href="#installieren"><img src="https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-6C3AED?style=flat-square" alt="Läuft auf amd64 und arm64"></a>
+    <a href="https://github.com/artificialai223/yuvomi/releases"><img src="https://img.shields.io/github/v/release/artificialai223/yuvomi?style=flat-square&color=6C3AED&label=release" alt="Neuestes Release"></a>
+    <a href="https://github.com/artificialai223/yuvomi/stargazers"><img src="https://img.shields.io/github/stars/artificialai223/yuvomi?style=flat-square&color=6C3AED&label=stars" alt="GitHub-Sterne"></a>
+    <a href="https://github.com/artificialai223/yuvomi/pkgs/container/yuvomi"><img src="https://img.shields.io/badge/image-ghcr.io%2Fartificialai223%2Fyuvomi-6C3AED?style=flat-square" alt="Container-Image ghcr.io/artificialai223/yuvomi"></a>
+    <a href="#installieren"><img src="https://img.shields.io/badge/platforms-amd64-6C3AED?style=flat-square" alt="Läuft auf amd64"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6C3AED?style=flat-square" alt="MIT-Lizenz"></a>
   </p>
 
@@ -180,12 +180,13 @@ steht ([Schritte](https://yuvomi.cloud/install.html#yunohost)).
 **Auf Proxmox** richtet ein [Community-Helferskript](https://community-scripts.org/scripts/yuvomi)
 mit einem Befehl einen Debian-LXC mit Yuvomi ein ([Schritte](https://yuvomi.cloud/install.html#proxmox)).
 
-**Mit Docker** auf jedem Server. Das Image `ghcr.io/ulsklyc/yuvomi:latest` ist rund 500 MB groß und
-läuft auf amd64 und arm64 (Raspberry Pi 4/5); Yuvomi braucht einen Port, standardmäßig 3000.
+**Mit Docker** auf jedem Server. Das Image `ghcr.io/artificialai223/yuvomi:latest` ist rund 500 MB groß und
+läuft nur auf amd64 (Raspberry Pi 4/5 sind vorerst nicht dabei);
+Yuvomi braucht einen Port, standardmäßig 3000.
 
 ```bash
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/docker-compose.yml
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/.env.example
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/docker-compose.yml
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/.env.example
 cp .env.example .env
 openssl rand -hex 32   # SESSION_SECRET
 openssl rand -hex 32   # DB_ENCRYPTION_KEY
@@ -227,7 +228,7 @@ und die [Installationsanleitung im Repository](docs/installation.md).
   legt euer Admin-Konto an.
 
   ```bash
-  git clone https://github.com/ulsklyc/yuvomi.git && cd yuvomi
+  git clone https://github.com/artificialai223/yuvomi.git && cd yuvomi
   node tools/installer/install-server.js
   ```
 
@@ -273,7 +274,7 @@ und die [Installationsanleitung im Repository](docs/installation.md).
 Yuvomi wurde von **Oikos** umbenannt, um einen Markenkonflikt mit einem unabhängigen Produkt zu vermeiden. Gleicher Code, gleiche Daten, gleicher Maintainer.
 
 - Alte Links (`github.com/ulsklyc/oikos`) leiten automatisch hierher weiter.
-- Das Docker-Image liegt jetzt unter `ghcr.io/ulsklyc/yuvomi`; das alte `ghcr.io/ulsklyc/oikos` funktioniert weiter, ihr könnt also in Ruhe umstellen.
+- Das Docker-Image liegt jetzt unter `ghcr.io/artificialai223/yuvomi`; das alte `ghcr.io/ulsklyc/oikos` funktioniert weiter, ihr könnt also in Ruhe umstellen.
 - Bestehende Daten und Einstellungen bleiben beim Update vollständig erhalten.
 - Manche Katalog-Slugs behalten den technischen Namen `oikos` (z. B. Unraid `oikos-…`), damit bestehende Installationen nahtlos aktualisieren. Sucht nach **Yuvomi**; ein Eintrag, der noch als *oikos* erscheint, ist dieselbe App.
 
@@ -316,7 +317,7 @@ zurückliegen; wo sie und die Quellen oben sich widersprechen, gelten die oben.
   <p>
     <a href="#installieren"><strong>→ Installieren</strong></a>&nbsp;&nbsp;·&nbsp;
     <a href="https://yuvomi.cloud/"><strong>Rundgang ansehen</strong></a>&nbsp;&nbsp;·&nbsp;
-    <a href="https://github.com/ulsklyc/yuvomi/discussions"><strong>Fragt nach</strong></a>
+    <a href="https://github.com/artificialai223/yuvomi/discussions"><strong>Fragt nach</strong></a>
   </p>
   <br>
   <sub>MIT-lizenziert, siehe <a href="LICENSE">LICENSE</a>. Mehr auf <a href="https://yuvomi.cloud/">yuvomi.cloud</a>.</sub>

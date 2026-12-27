@@ -1517,7 +1517,7 @@ const MIN_DOWNLOADS = { 'index.html': 0, [INSTALL]: 2 };
 test('docs: jede heruntergeladene Datei und jede Compose-Datei existiert im Repository', () => {
   for (const page of ['index.html', INSTALL]) {
     const html = read(page);
-    const fetched = [...html.matchAll(/raw\.githubusercontent\.com\/ulsklyc\/yuvomi\/main\/([\w./-]+)/g)].map((m) => m[1]);
+    const fetched = [...html.matchAll(/raw\.githubusercontent\.com\/artificialai223\/yuvomi\/main\/([\w./-]+)/g)].map((m) => m[1]);
     const composed = [...html.matchAll(/compose -f ([\w./-]+\.ya?ml)/g)].map((m) => m[1]);
     assert.ok(fetched.length >= MIN_DOWNLOADS[page], `${page}: keine Download-URL gefunden - Muster veraltet?`);
     const missing = [...new Set([...fetched, ...composed])].filter((f) => !existsSync(resolve(ROOT, f)));
@@ -2551,7 +2551,7 @@ test('der Frueh-Sprache-Guard erkennt den Schaden, gegen den er gebaut ist', () 
  * ------------------------------------------------------------------------- */
 
 const SITE = 'https://yuvomi.cloud/';
-const REPO_BLOB = 'https://github.com/ulsklyc/yuvomi/blob/main/';
+const REPO_BLOB = 'https://github.com/artificialai223/yuvomi/blob/main/';
 
 function canonicalOf(html) {
   return (html.match(/<link rel="canonical" href="([^"]+)">/) || [])[1] || null;
@@ -2703,7 +2703,7 @@ function proofLinkFindings(html) {
   const readmes = { en: ['README.md', /\*\*Outbound\*\*/], de: ['README.de.md', /\*\*Nach außen\*\*/] };
   for (const [lang, [file, item]] of Object.entries(readmes)) {
     const href = (proof[1].match(new RegExp(`data-href-${lang}="([^"]+)"`)) || [])[1] || '';
-    const m = href.match(/^https:\/\/github\.com\/ulsklyc\/yuvomi(?:\/blob\/main\/([\w.-]+))?#([\w-]+)$/);
+    const m = href.match(/^https:\/\/github\.com\/artificialai223\/yuvomi(?:\/blob\/main\/([\w.-]+))?#([\w-]+)$/);
     if (!m) { found.push(`${lang}: ${href || 'kein data-href'} zeigt nicht in eine README`); continue; }
     if ((m[1] || 'README.md') !== file) { found.push(`${lang}: ${href} ist nicht ${file}`); continue; }
     const md = repo(file);
@@ -2716,7 +2716,7 @@ function proofLinkFindings(html) {
   else if (!code[1].startsWith(REPO_BLOB)) found.push(`${code[1]} zeigt nicht ins Repository`);
   else {
     const file = resolve(ROOT, code[1].slice(REPO_BLOB.length));
-    if (!existsSync(file) || !/api\.github\.com\/repos\/ulsklyc\/yuvomi\/releases/.test(readFileSync(file, 'utf8'))) {
+    if (!existsSync(file) || !/api\.github\.com\/repos\/artificialai223\/yuvomi\/releases/.test(readFileSync(file, 'utf8'))) {
       found.push(`${code[1]} enthaelt die Versionspruefung nicht`);
     }
   }
@@ -2772,8 +2772,8 @@ test('die Such-, Symbol- und Beleg-Guards erkennen den Schaden, gegen den sie ge
   const wrongUrl = html.replace('"url": "https://yuvomi.cloud/"', '"url": "https://yuvomi.cloud/de/"');
   assert.notEqual(wrongUrl, html);
   assert.match(jsonLdFindings(wrongUrl, { built }).join(), /nicht das canonical/);
-  assert.match(jsonLdFindings(html, { built: new Set(['amd64']) }).join(), /ungebaute Architektur: arm64/);
-  assert.match(unbuiltArchitectures('about 500 MB, for amd64, arm64 and armv7', built).join(), /armv7/);
+  assert.match(jsonLdFindings(html, { built: new Set(['arm64']) }).join(), /ungebaute Architektur: amd64/);
+  assert.match(unbuiltArchitectures('about 500 MB, for arm64, amd64 and armv7', new Set(['amd64'])).join(), /armv7/);
   // Symbole: Link entfernt, Datei falsch benannt.
   assert.deepEqual(iconFindings(html.replace(/\s*<link rel="apple-touch-icon"[^>]*>/, '')), ['apple-touch-icon fehlt']);
   assert.deepEqual(iconFindings(html.replace('href="favicon-32.png"', 'href="favicon.png"')), ['favicon.png: Datei fehlt in docs/']);
@@ -3832,7 +3832,7 @@ test('der Rahmen-Guard erkennt den Schaden, gegen den er gebaut ist', () => {
   const hit = (list, re) => list.some((l) => re.test(l));
   const swap = (page, from, to) => pages.map(([p, h]) => [p, p === page ? h.replace(from, to) : h]);
   // install.html verliert den GitHub-Knopf: Geruest weicht ab.
-  const noGh = swap('install.html', /\s*<a href="https:\/\/github\.com\/ulsklyc\/yuvomi" class="nav-btn nav-gh"[\s\S]*?<\/a>/, '');
+  const noGh = swap('install.html', /\s*<a href="https:\/\/github\.com\/artificialai223\/yuvomi" class="nav-btn nav-gh"[\s\S]*?<\/a>/, '');
   assert.notDeepEqual(noGh, pages);
   assert.ok(hit(siteShellFindings(noGh, css, js), /install\.html: Kopfleiste weicht ab|install\.html: Kopfleiste weicht vom Geruest/));
   // Die alte Fusszeile der Rechtsseiten.

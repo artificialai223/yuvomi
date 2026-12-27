@@ -1,6 +1,6 @@
 # Yuvomi
 
-[Yuvomi](https://github.com/ulsklyc/yuvomi) - Self-hosted family planner - tasks, calendars, shopping, meals, budget. Your data, your server.
+[Yuvomi](https://github.com/artificialai223/yuvomi) - Self-hosted family planner - tasks, calendars, shopping, meals, budget. Your data, your server.
 
 <!-- x-readme:warnings:start -->
 

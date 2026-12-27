@@ -924,15 +924,91 @@
                       <h3 class="settings-navigation-group__title">
                         Benutzerdefinierte Module
                       </h3>
-                      <div class="empty-state empty-state--compact">
-                        <p class="empty-state__description">
-                          Noch kein eigenes Modul installiert. Füge eines von GitHub oder als ZIP-Datei hinzu.
-                        </p>
-                        <button class="btn btn--secondary empty-state__cta" type="button">
-                          <i aria-hidden="true" class="icon-md" data-lucide="package-plus">
-                          </i>
-                          Eigenes Modul hinzufügen
-                        </button>
+                      <div class="row-carrier settings-modules-list">
+                        <div class="settings-module-row settings-module-row--enabled settings-module-row--fixed" data-module-row-id="pantry-scan">
+                          <div class="settings-module-row__icon" style="--module-row-accent: #0EA5E9;">
+                            <i aria-hidden="true" class="module-glyph" data-lucide="scan-barcode">
+                            </i>
+                          </div>
+                          <div class="settings-module-row__body">
+                            <div class="settings-module-row__title">
+                              <strong class="settings-module-row__name">
+                                Barcode-Scan
+                              </strong>
+                              <span class="settings-module-origin">
+                                Extern
+                              </span>
+                              <span class="settings-module-status settings-module-status--disabled">
+                                Kein Menueeintrag
+                              </span>
+                            </div>
+                          </div>
+                          <label class="settings-module-row__toggle toggle-row toggle-row--switch">
+                            <span class="sr-only toggle-row__label">
+                              Barcode-Scan für den Haushalt aktivieren
+                            </span>
+                            <span class="toggle">
+                              <input :checked data-third-party-module-toggle="pantry-scan" role="switch" type="checkbox">
+                              <span aria-hidden="true" class="toggle__track">
+                              </span>
+                            </span>
+                          </label>
+                          <section class="settings-disclosure settings-module-row__details">
+                            <button aria-controls="module-details-pantry-scan-panel" aria-expanded="false" class="settings-disclosure__trigger" id="module-details-pantry-scan-trigger" type="button">
+                              Details
+                              <i aria-hidden="true" class="settings-disclosure__icon" data-lucide="chevron-down">
+                              </i>
+                            </button>
+                            <div aria-labelledby="module-details-pantry-scan-trigger" class="settings-disclosure__panel" hidden id="module-details-pantry-scan-panel">
+                              <div class="settings-info-grid">
+                                <div class="settings-info-row">
+                                  <span class="settings-info-label">
+                                    Kennung
+                                  </span>
+                                  <span class="settings-info-value">
+                                    <code>
+                                      pantry-scan
+                                    </code>
+                                  </span>
+                                </div>
+                                <div class="settings-info-row">
+                                  <span class="settings-info-label">
+                                    Version
+                                  </span>
+                                  <span class="settings-info-value">
+                                    1.0.0
+                                  </span>
+                                </div>
+                                <div class="settings-info-row">
+                                  <span class="settings-info-label">
+                                    Beschreibung
+                                  </span>
+                                  <span class="settings-info-value">
+                                    Legt Vorratsartikel per Barcode an: Kamera-Scan im Vorrat, Nachschlag im Open Food Facts, Namensvorlage in den Haushaltseinstellungen.
+                                  </span>
+                                </div>
+                                <div class="settings-info-row">
+                                  <span class="settings-info-label">
+                                    Quelle
+                                  </span>
+                                  <span class="settings-info-value">
+                                    Auf den Server kopiert
+                                  </span>
+                                </div>
+                                <div class="settings-info-row">
+                                  <span class="settings-info-label">
+                                    Ordner
+                                  </span>
+                                  <span class="settings-info-value">
+                                    <code>
+                                      modules/pantry-scan
+                                    </code>
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </section>
+                        </div>
                       </div>
                     </section>
                   </div>

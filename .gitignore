@@ -4,6 +4,9 @@ node_modules/
 # External/customized modules
 modules/*
 !modules/.gitkeep
+# Das gebuendelte Vorrat-Barcode-Modul: zur Laufzeit ins Image kopiert
+# (Dockerfile -> /opt/bundled-modules, entrypoint.sh syncet es nach /app/modules).
+!modules/pantry-scan/
 
 # Environment variables (NEVER commit)
 .env
@@ -30,6 +33,11 @@ coverage/
 
 # Local Docker volume
 data/
+# The other two compose bind-mount defaults (BACKUP_DIR:-./backups,
+# DOCUMENT_STORAGE_LOCAL_DIR:-./documents); a local `docker compose up`
+# creates all three next to the repo.
+backups/
+documents/
 
 # Personal local Docker overrides (container name/port remaps for parallel worktrees)
 docker-compose.override.yml
@@ -54,6 +62,8 @@ mockups/
 AGENTS.md
 CLAUDE.md
 PRODUCT.md
+# Cross-compaction journal: local scratch memory for the agent, not repo content.
+PROGRESS.md
 # DESIGN.md steht bewusst NICHT hier: 42 Kommentare in 30 versionierten Dateien
 # verweisen darauf als verbindliche Quelle ("DESIGN.md §6", "Canonical Page
 # Head"). Ignoriert war es ein Paragraphenverweis auf ein Dokument, das niemand

@@ -14,6 +14,15 @@
 # sonst sähe der Prozess /root.
 set -e
 if [ "$(id -u)" = "0" ]; then
+  # Das gebuendelte Vorrat-Barcode-Modul aus /opt nach /app/modules syncen.
+  # NUR im Root-Zweig: ein non-root-Start (TrueNAS & Co.) darf nicht als
+  # 568:568 in ein root-gehoeriges /app/modules schreiben koennen - und
+  # TrueNAS-Deployments ueberlagern den Pfad ohnehin. Schweigt auch ohne
+  # /opt/bundled-modules (Guard statt cp mit Fehlerausgang; test:entrypoint
+  # deepEquals das komplette Log).
+  if [ -d /opt/bundled-modules ]; then
+    cp -a /opt/bundled-modules/. /app/modules/ 2>/dev/null || true
+  fi
   chown -R node:node /data /backups /app/modules
   # Documents-Mount (Default-aktiv in den Compose-Dateien) mitbehandeln; der
   # Pfad ist konfigurierbar, daher mit Guard statt hart verdrahtet.

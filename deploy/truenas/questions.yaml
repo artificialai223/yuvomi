@@ -61,7 +61,7 @@ questions:
             private: true
         - variable: additional_envs
           label: Additional Environment Variables
-          description: See https://github.com/ulsklyc/Yuvomi/blob/main/docs/installation.md#environment-variables for available environment variables.
+          description: See https://github.com/artificialai223/Yuvomi/blob/main/docs/installation.md#environment-variables for available environment variables.
           schema:
             type: list
             default: []

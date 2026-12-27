@@ -75,7 +75,10 @@ export async function render(container: HTMLElement, { user }: { user?: { id?: u
         // Regel 7 in utils/module-access.ts: der AUFRUFER nimmt den Ausloeser
         // weg. Bei `pantry: read` endete jede Handlung im Verwalter (anlegen,
         // umbenennen, sortieren, loeschen) im 403.
-        items: [{ action: 'manage-locations', label: t('pantry.manageLocations'), icon: 'map-pin' }],
+        items: [
+          { action: 'scan-barcode', label: t('extensions.pantry-scan.title'), icon: 'scan-barcode' },
+          { action: 'manage-locations', label: t('pantry.manageLocations'), icon: 'map-pin' },
+        ],
       }))}
     </div>`;
 
@@ -152,6 +155,11 @@ export async function render(container: HTMLElement, { user }: { user?: { id?: u
 
   installPopoverMenus(toolbar);
   toolbar.querySelector('[data-action="manage-locations"]')?.addEventListener('click', openLocationManager);
+  // Der Barcode-Weg (barcode-scan.ts) kommt per dynamischem Import: sein Chunk
+  // - und der zxing-Fallback darin - laedt, wer ihn wirklich oeffnet.
+  toolbar.querySelector('[data-action="scan-barcode"]')?.addEventListener('click', () => {
+    void import('./barcode-scan.ts').then((mod) => mod.openBarcodeScanModal());
+  });
   fab.addEventListener('click', () => openItemModal('create'));
 
   filters.addEventListener('click', (e) => {

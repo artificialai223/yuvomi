@@ -1,15 +1,15 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>Yuvomi</Name>
-  <Repository>ghcr.io/ulsklyc/yuvomi:latest</Repository>
-  <Registry>https://github.com/ulsklyc/yuvomi/pkgs/container/yuvomi</Registry>
+  <Repository>ghcr.io/artificialai223/yuvomi:latest</Repository>
+  <Registry>https://github.com/artificialai223/yuvomi/pkgs/container/yuvomi</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
   <WebUI>http://[IP]:[PORT:3000]</WebUI>
-  <TemplateURL>https://raw.githubusercontent.com/ulsklyc/yuvomi/main/templates/yuvomi.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/ulsklyc/yuvomi/main/icon.svg</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/artificialai223/yuvomi/main/templates/yuvomi.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/artificialai223/yuvomi/main/icon.svg</Icon>
 
   <Overview>Yuvomi is a private, self-hosted family planner - one calm home for everything your household needs to stay organized. No cloud accounts, no subscriptions, no tracking: your data lives on your server and nowhere else.
 
@@ -48,20 +48,20 @@ OPTIONAL: Set either secret yourself to keep its value under your own control. G
 After the container starts, open the WebUI - the first visit guides you through creating your admin account. (Headless setups can alternatively run node setup.js in the container console.) Then log in - pick the modules you want and invite your family.</Overview>
 
   <!-- Either Support or Project is required -->
-  <Support>https://github.com/ulsklyc/yuvomi/issues</Support>
-  <Project>https://github.com/ulsklyc/yuvomi</Project>
-  <ReadMe>https://raw.githubusercontent.com/ulsklyc/yuvomi/main/README.md</ReadMe>
+  <Support>https://github.com/artificialai223/yuvomi/issues</Support>
+  <Project>https://github.com/artificialai223/yuvomi</Project>
+  <ReadMe>https://raw.githubusercontent.com/artificialai223/yuvomi/main/README.md</ReadMe>
 
   <Category>Productivity: HomeAutomation: Tools:</Category>
   <License>MIT</License>
   <ExtraSearchTerms>family planner household organizer tasks groceries shopping meals recipes pantry inventory expiry calendar budget chores notes contacts birthdays caldav carddav pwa selfhosted</ExtraSearchTerms>
 
   <!-- Combined desktop + mobile dark-mode composites (see docs/screenshots/build-unraid-composites.mjs) -->
-  <Screenshot>https://raw.githubusercontent.com/ulsklyc/yuvomi/main/docs/screenshots/unraid/dashboard-combined-dark.png</Screenshot>
-  <Screenshot>https://raw.githubusercontent.com/ulsklyc/yuvomi/main/docs/screenshots/unraid/calendar-combined-dark.png</Screenshot>
-  <Screenshot>https://raw.githubusercontent.com/ulsklyc/yuvomi/main/docs/screenshots/unraid/meals-combined-dark.png</Screenshot>
-  <Screenshot>https://raw.githubusercontent.com/ulsklyc/yuvomi/main/docs/screenshots/unraid/shopping-combined-dark.png</Screenshot>
-  <Screenshot>https://raw.githubusercontent.com/ulsklyc/yuvomi/main/docs/screenshots/unraid/budget-combined-dark.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/artificialai223/yuvomi/main/docs/screenshots/unraid/dashboard-combined-dark.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/artificialai223/yuvomi/main/docs/screenshots/unraid/calendar-combined-dark.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/artificialai223/yuvomi/main/docs/screenshots/unraid/meals-combined-dark.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/artificialai223/yuvomi/main/docs/screenshots/unraid/shopping-combined-dark.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/artificialai223/yuvomi/main/docs/screenshots/unraid/budget-combined-dark.png</Screenshot>
 
   <!-- WebUI port (container always listens on 3000) -->
   <Config Name="WebUI Port" Target="3000" Default="3000" Mode="tcp" Description="Host port for the Yuvomi web interface." Type="Port" Display="always" Required="true" Mask="false">3000</Config>

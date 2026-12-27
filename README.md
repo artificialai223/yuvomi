@@ -11,10 +11,10 @@
   </p>
 
   <p>
-    <a href="https://github.com/ulsklyc/yuvomi/releases"><img src="https://img.shields.io/github/v/release/ulsklyc/yuvomi?style=flat-square&color=6C3AED&label=release" alt="Latest release"></a>
-    <a href="https://github.com/ulsklyc/yuvomi/stargazers"><img src="https://img.shields.io/github/stars/ulsklyc/yuvomi?style=flat-square&color=6C3AED&label=stars" alt="GitHub stars"></a>
-    <a href="https://github.com/ulsklyc/yuvomi/pkgs/container/yuvomi"><img src="https://img.shields.io/badge/image-ghcr.io%2Fulsklyc%2Fyuvomi-6C3AED?style=flat-square" alt="Container image ghcr.io/ulsklyc/yuvomi"></a>
-    <a href="#install"><img src="https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-6C3AED?style=flat-square" alt="Runs on amd64 and arm64"></a>
+    <a href="https://github.com/artificialai223/yuvomi/releases"><img src="https://img.shields.io/github/v/release/artificialai223/yuvomi?style=flat-square&color=6C3AED&label=release" alt="Latest release"></a>
+    <a href="https://github.com/artificialai223/yuvomi/stargazers"><img src="https://img.shields.io/github/stars/artificialai223/yuvomi?style=flat-square&color=6C3AED&label=stars" alt="GitHub stars"></a>
+    <a href="https://github.com/artificialai223/yuvomi/pkgs/container/yuvomi"><img src="https://img.shields.io/badge/image-ghcr.io%2Fartificialai223%2Fyuvomi-6C3AED?style=flat-square" alt="Container image ghcr.io/artificialai223/yuvomi"></a>
+    <a href="#install"><img src="https://img.shields.io/badge/platforms-amd64-6C3AED?style=flat-square" alt="Runs on amd64"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6C3AED?style=flat-square" alt="MIT license"></a>
   </p>
 
@@ -178,12 +178,12 @@ installs the [YunoHost package](https://github.com/ulsklyc/yuvomi_ynh), not in t
 **On Proxmox** a [community helper script](https://community-scripts.org/scripts/yuvomi) sets up a
 Debian LXC with Yuvomi in one command ([steps](https://yuvomi.cloud/install.html#proxmox)).
 
-**With Docker** on any server. The image `ghcr.io/ulsklyc/yuvomi:latest` is about 500 MB and runs
-on amd64 and arm64 (Raspberry Pi 4/5); Yuvomi needs one port, 3000 by default.
+**With Docker** on any server. The image `ghcr.io/artificialai223/yuvomi:latest` is about 500 MB and runs
+on amd64 only (no Raspberry Pi 4/5 for now); Yuvomi needs one port, 3000 by default.
 
 ```bash
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/docker-compose.yml
-curl -O https://raw.githubusercontent.com/ulsklyc/yuvomi/main/.env.example
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/docker-compose.yml
+curl -O https://raw.githubusercontent.com/artificialai223/yuvomi/main/.env.example
 cp .env.example .env
 openssl rand -hex 32   # SESSION_SECRET
 openssl rand -hex 32   # DB_ENCRYPTION_KEY
@@ -223,7 +223,7 @@ and the [installation guide](docs/installation.md).
   certificate stays with your proxy), then starts the container and creates your admin account.
 
   ```bash
-  git clone https://github.com/ulsklyc/yuvomi.git && cd yuvomi
+  git clone https://github.com/artificialai223/yuvomi.git && cd yuvomi
   node tools/installer/install-server.js
   ```
 
@@ -269,7 +269,7 @@ and the [installation guide](docs/installation.md).
 Yuvomi was renamed from **Oikos** to avoid a trademark conflict with an unrelated product. Same code, same data, same maintainer.
 
 - Old links (`github.com/ulsklyc/oikos`) redirect here automatically.
-- The Docker image moved to `ghcr.io/ulsklyc/yuvomi`; the old `ghcr.io/ulsklyc/oikos` keeps working, so update at your convenience.
+- The Docker image moved to `ghcr.io/artificialai223/yuvomi`; the old `ghcr.io/ulsklyc/oikos` keeps working, so update at your convenience.
 - Existing data and settings are fully preserved on upgrade.
 - Some catalog slugs keep the technical name `oikos` (e.g. Unraid `oikos-…`) so existing installations upgrade seamlessly. Search for **Yuvomi**; an entry still shown as *oikos* is the same app.
 
@@ -312,7 +312,7 @@ the sources above disagree, the ones above are right.
   <p>
     <a href="#install"><strong>→ Install it</strong></a>&nbsp;&nbsp;·&nbsp;
     <a href="https://yuvomi.cloud/"><strong>Take the tour</strong></a>&nbsp;&nbsp;·&nbsp;
-    <a href="https://github.com/ulsklyc/yuvomi/discussions"><strong>Ask a question</strong></a>
+    <a href="https://github.com/artificialai223/yuvomi/discussions"><strong>Ask a question</strong></a>
   </p>
   <br>
   <sub>MIT licensed, see <a href="LICENSE">LICENSE</a>. More at <a href="https://yuvomi.cloud/">yuvomi.cloud</a>.</sub>

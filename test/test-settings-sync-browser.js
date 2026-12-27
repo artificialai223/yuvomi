@@ -615,7 +615,7 @@ test('storage: Drive says what is missing, connects over a link, is tested and d
   await openDocuments(LOCAL);
   const link = await sheet.see(`${DRIVE_BOX} .settings-form-actions a`);
   assert.deepEqual([link.attrs.href, link.attrs['aria-disabled'], link.text], [undefined, 'true', await sheet.t('settings.documentStorageGoogleDriveConnect')]);
-  assert.ok((await sheet.see(`${DRIVE_BOX} .settings-provider-note--hint a`)).attrs.href.startsWith('https://github.com/ulsklyc/yuvomi/'));
+  assert.ok((await sheet.see(`${DRIVE_BOX} .settings-provider-note--hint a`)).attrs.href.startsWith('https://github.com/artificialai223/yuvomi/'));
   await openDocuments({ ...LOCAL, google_drive: { configured: true, connected: false } });
   assert.equal((await sheet.see(`${DRIVE_BOX} .settings-form-actions a`)).attrs.href, '/api/v1/documents/storage/google-drive/auth');
   assert.equal(await sheet.see(`${DRIVE_BOX} button`), null);

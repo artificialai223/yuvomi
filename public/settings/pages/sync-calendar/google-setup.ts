@@ -86,7 +86,7 @@ export function googleSetupGuide(status: { missingEnv?: string[]; redirectUri?: 
       ><li>${t('settings.googleSetupStepEnv')} ${envNames(GOOGLE_ENV_KEYS)}</li
     ></ol
     ><p class="settings-provider-note"
-      ><a href="https://github.com/ulsklyc/yuvomi/blob/main/docs/installation.md#google-calendar-sync-optional" target="_blank" rel="noopener noreferrer">${t('settings.googleSetupGuideLink')}</a></p
+      ><a href="https://github.com/artificialai223/yuvomi/blob/main/docs/installation.md#google-calendar-sync-optional" target="_blank" rel="noopener noreferrer">${t('settings.googleSetupGuideLink')}</a></p
     >${iconNote('calendar-plus', html`${t('settings.googleSetupWithout')}`)
     }<div class="settings-sync-actions"
       ><a class="btn btn--secondary" href=${safeUrl(CALENDAR_SUBSCRIPTIONS_HREF)} @click=${toSubscriptions}>${t('settings.googleSetupWithoutAction')}</a></div

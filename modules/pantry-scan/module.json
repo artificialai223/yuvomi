@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 1,
+  "id": "pantry-scan",
+  "name": "Pantry Barcode Scan",
+  "version": "1.0.0",
+  "description": "Legt Vorratsartikel per Barcode an: Kamera-Scan im Vorrat, Nachschlag im Open Food Facts, Namensvorlage in den Haushaltseinstellungen.",
+  "icon": "scan-barcode",
+  "accent": "#0EA5E9",
+  "entry": "index.js",
+  "settings": {
+    "entry": "settings.js",
+    "sections": ["household"],
+    "labelKey": "settings.title"
+  },
+  "menu": {
+    "show": false,
+    "label": "Barcode-Scan",
+    "icon": "scan-barcode"
+  },
+  "i18n": {
+    "defaultLocale": "de"
+  }
+}

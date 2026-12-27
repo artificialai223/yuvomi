@@ -242,7 +242,7 @@ const STATUS_KEYS = Object.freeze({
 /** Der Weg von Hand: Ueberschrift, Grund, Hinweis und der Link auf MODULES.md. */
 function manualWayElement(status: InstallPageStatus) {
   const keys = STATUS_KEYS[status];
-  const [link] = elementsOf(html`<a class="btn btn--secondary" href="https://github.com/ulsklyc/yuvomi/blob/main/MODULES.md" target="_blank" rel="noopener noreferrer">${t('settings.installModuleManualLink')}</a>`);
+  const [link] = elementsOf(html`<a class="btn btn--secondary" href="https://github.com/artificialai223/yuvomi/blob/main/MODULES.md" target="_blank" rel="noopener noreferrer">${t('settings.installModuleManualLink')}</a>`);
   return createStatusSummary({
     title: t(keys.title),
     status: t(keys.status),

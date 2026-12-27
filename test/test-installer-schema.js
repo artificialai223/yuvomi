@@ -708,7 +708,7 @@ test('Das Image legt die Datenbank ohne DB_PATH auf das /data-Volume', () => {
   );
   const imageDefault = dockerfile.match(/^ENV DB_PATH=(.+)$/m)[1];
   const { dbPath } = resolveDbPath({ DB_PATH: imageDefault });
-  assert.equal(path.dirname(dbPath), '/data', 'Image-Default muss auf dem /data-Volume landen');
+  assert.equal(path.dirname(dbPath).replaceAll('\\', '/'), '/data', 'Image-Default muss auf dem /data-Volume landen');
   assert.match(dockerfile, /mkdir -p \/data /, 'Dockerfile legt /data nicht an');
 });
 
@@ -1300,7 +1300,7 @@ test('das Portainer-App-Template fragt genau ab, was der verlinkte Stack braucht
   const template = JSON.parse(readFileSync(
     new URL('../deploy/portainer/portainer-template.json', import.meta.url), 'utf8'));
   assert.equal(template.type, 3, 'Das Template muss auf den Stack zeigen (type 3), kein eigener Container');
-  assert.equal(template.repository?.url, 'https://github.com/ulsklyc/yuvomi');
+  assert.equal(template.repository?.url, 'https://github.com/artificialai223/yuvomi');
   const stack = readFileSync(new URL(`../${template.repository.stackfile}`, import.meta.url), 'utf8');
   const env = template.env ?? [];
 

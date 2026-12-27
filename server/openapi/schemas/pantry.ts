@@ -93,4 +93,22 @@ export const pantrySchemas = {
     },
     required: ['data', 'products', 'locations', 'categories'],
   },
+  // The request schema of PUT /pantry/scan-settings, checked by
+  // validateRequest() (#2810). The route holds no reason of its own - it trims
+  // and stores what the schema let through - so the schema carries no
+  // `x-reason` either, and a refusal is the standard `validation`.
+  PantryScanSettingsInput: {
+    type: 'object',
+    description: 'The settings of the Pantry barcode scan, stored as one text value.',
+    required: ['template'],
+    properties: {
+      template: {
+        type: 'string',
+        maxLength: 200,
+        description: 'The name template the scan modal prefills with, at most 200 characters. '
+          + 'Variables: `{brand}`, `{item}`, `{quantity}`, `{category}`; a brace the template '
+          + 'engine does not know stays as typed. `""` restores the default `{brand} - {item}`.',
+      },
+    },
+  },
 };

@@ -397,7 +397,7 @@ function driveSetupHint(): Markup {
   return html`<p class="settings-provider-note settings-provider-note--hint"
     ><i data-lucide="key-round" aria-hidden="true"></i
     ><span>${t("settings.documentStorageGoogleDriveSetupHint")} <a
-      href="https://github.com/ulsklyc/yuvomi/blob/main/docs/installation.md#google-drive-document-storage-optional"
+      href="https://github.com/artificialai223/yuvomi/blob/main/docs/installation.md#google-drive-document-storage-optional"
       target="_blank" rel="noopener noreferrer">${t("settings.documentStorageGoogleDriveSetupLink")}</a></span
   ></p>`;
 }

@@ -625,9 +625,9 @@ const README_FACTS = [
   { says: { en: /Inventory,\s+Waste collection and Schedule start switched off/, de: /Inventar,\s+Entsorgung und Schichtplan sind anfangs aus/ },
     holds: (s) => ['inventory', 'waste', 'schedule'].every((m) => new RegExp(`disabled\\.push\\('${m}'\\)`).test(s.migrations) && s.toggleable.includes(m)),
     what: 'Migrationen in server/migrations/ schalten die drei ab, TOGGLEABLE_MODULES (server/settings/values.ts, seit Phase 2 C3 importiert) kennt sie' },
-  { says: { en: /amd64 and arm64 \(Raspberry Pi 4\/5\)/, de: /amd64 und arm64 \(Raspberry Pi 4\/5\)/ },
-    holds: (s) => /platforms:\s*linux\/amd64,\s*linux\/arm64/.test(s.dockerPublish),
-    what: 'Multi-Arch-Build (.github/workflows/docker-publish.yml platforms)' },
+  { says: { en: /on amd64 only/, de: /nur auf amd64/ },
+    holds: (s) => /platforms:\s*linux\/amd64\s*$/m.test(s.dockerPublish),
+    what: 'Einziel-Build nach linux/amd64 (.github/workflows/docker-publish.yml platforms); der Fork publiziert vorerst kein arm64' },
   { says: { en: /With a placeholder left in, Yuvomi refuses to start/, de: /Bleibt ein Platzhalter stehen, startet Yuvomi nicht/ },
     holds: (s) => s.auth.refusesExampleSecret && /if \(!existsSync\(DB_PATH\)\) \{\s*throw/.test(s.db),
     what: 'Startabbruch bei Platzhaltern (server/auth.js verweigert den Start mit dem SESSION_SECRET aus .env.example, server/db.js assertKeyIsNotPlaceholder)' },
@@ -828,8 +828,8 @@ test('der Guard aus (6) erkennt den Schaden, gegen den er gebaut ist', () => {
   assert.ok(hit(f5, /haengt an Web-Installer lauscht nur auf 127\.0\.0\.1/), f5.join(' | '));
   const f6 = factFindings({ ...real, migrations: real.migrations.replace("disabled.push('waste')", "void 0") });
   assert.ok(hit(f6, /haengt an Migrationen in server\/migrations\//), f6.join(' | '));
-  const f7 = factFindings({ ...real, dockerPublish: real.dockerPublish.replace('linux/amd64,linux/arm64', 'linux/amd64') });
-  assert.ok(hit(f7, /haengt an Multi-Arch-Build/), f7.join(' | '));
+  const f7 = factFindings({ ...real, dockerPublish: real.dockerPublish.replace(/platforms:\s*linux\/amd64\s*$/m, 'platforms: linux/amd64,linux/arm64') });
+  assert.ok(hit(f7, /haengt an Einziel-Build/), f7.join(' | '));
   const f8 = factFindings({ ...real, display: real.display.replace(/method: 'PATCH'/, "method: 'GET'") });
   assert.ok(hit(f8, /haengt an das Wand-Tablet hakt/), f8.join(' | '));
   const f9 = factFindings({ ...real, auth: { ...real.auth, routes: new Set([...real.auth.routes].filter((r) => r !== 'POST /logout-others')) } });

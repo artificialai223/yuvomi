@@ -70,17 +70,17 @@ releaseNotes: >-
   setup fails.
 
   Full release notes are available at
-  https://github.com/ulsklyc/yuvomi/compare/v1.75.6...v1.77.0
+  https://github.com/artificialai223/yuvomi/compare/v1.75.6...v1.77.0
 
 backupIgnore:
   - data/app/yuvomi.db.plaintext-backup*
   - data/backups/*.db
 
 developer: Ulas Kalayci
-website: https://github.com/ulsklyc/yuvomi
+website: https://github.com/artificialai223/yuvomi
 dependencies: []
-repo: https://github.com/ulsklyc/yuvomi
-support: https://github.com/ulsklyc/yuvomi/issues
+repo: https://github.com/artificialai223/yuvomi
+support: https://github.com/artificialai223/yuvomi/issues
 port: 8180
 gallery:
   - 1.webp

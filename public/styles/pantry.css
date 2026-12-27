@@ -551,4 +551,124 @@
 .pantry-swipe::after {
   display: none;
 }
+
+/* --------------------------------------------------------
+ * Aus Barcode anlegen (pages/pantry/barcode-scan.ts)
+ * -------------------------------------------------------- */
+
+/* Der Scan-Dialog ist abgestuft - Scan, Nachschlag, Bestaetigungsformular -
+ * drei Stufen in einem Rumpf; genau eine steht je Weise. */
+.barcode-scan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.barcode-scan__stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.barcode-scan__stage[hidden] {
+  display: none;
+}
+
+/* Die Kamera blickt aus einem dunklen, abgerundeten Kasten. Ihr 3%-Rand
+ * plus die 16px Rumpfpolsterung (layout/modal.css) ruecken sie rund 5% vom
+ * Dialogrand (lg = 680px) - die Einrueckung, die den Kasten vom Rand des
+ * Panels loest. */
+.barcode-scan__camera {
+  position: relative;
+  margin-inline: 3%;
+  aspect-ratio: 4 / 3;
+  max-height: 55vh;
+  border-radius: var(--radius-lg, 12px);
+  overflow: hidden;
+  background: #101010;
+}
+
+.barcode-scan__video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Der Suchrahmen: ein helles Fenster im halbdunklen Schleier - der Rest des
+ * Kastens wird abgedunkelt, damit der Code im Bild hervortritt. */
+.barcode-scan__frame {
+  position: absolute;
+  inset: 16%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 10px;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+/* Die Taschenlampe: nur ein Knopf, wenn der Track sie kann (iOS Safari
+ * kennt die torch-Constraint nicht - barcode-scan.ts blendet den Knopf
+ * danach). 44pt: das ist ein Finger, kein Mauszeiger. */
+.barcode-scan__torch {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+
+/* Ohne Kamera (Verweigerung, kein Geraet, belegt): Meldung, Code-Feld und
+ * Nachschlagen an Stelle des Kastens. */
+.barcode-scan__fallback {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-inline: 3%;
+}
+
+.barcode-scan__hint {
+  margin-inline: 3%;
+  text-align: center;
+}
+
+/* Der Nachschlag zwischen Scan und Formular. */
+.barcode-scan__stage--progress {
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.barcode-scan__spinner {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 3px solid var(--color-border, rgba(0, 0, 0, 0.15));
+  border-top-color: var(--module-accent, var(--color-accent));
+  animation: barcode-scan-spin 0.9s linear infinite;
+}
+
+@keyframes barcode-scan-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barcode-scan__spinner {
+    animation-duration: 1.8s;
+  }
+}
+
 } /* @layer pages */

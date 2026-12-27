@@ -160,7 +160,7 @@ test('changelog router fetches and sanitizes GitHub release JSON', async () => {
     appVersion: '1.2.1',
     now: () => 1000,
     fetchFn: async (url, options) => {
-      assert.match(url, /api\.github\.com\/repos\/ulsklyc\/yuvomi\/releases/);
+      assert.match(url, /api\.github\.com\/repos\/artificialai223\/yuvomi\/releases/);
       assert.equal(options.headers.Accept, 'application/vnd.github+json');
       return {
         ok: true,

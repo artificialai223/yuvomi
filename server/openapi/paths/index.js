@@ -12,6 +12,7 @@ import { shoppingPaths } from './shopping.js';
 import { mealsPaths } from './meals.js';
 import { recipesPaths } from './recipes.js';
 import { pantryPaths } from './pantry.js';
+import { pantryScanPaths } from './pantry-scan.js';
 import { inventoryPaths } from './inventory.js';
 import { kitchenPaths } from './kitchen.js';
 import { calendarPaths } from './calendar.js';
@@ -53,6 +54,7 @@ export function buildPaths() {
     ...mealsPaths(),
     ...recipesPaths(),
     ...pantryPaths(),
+    ...pantryScanPaths(),
     ...inventoryPaths(),
     ...kitchenPaths(),
     ...calendarPaths(),

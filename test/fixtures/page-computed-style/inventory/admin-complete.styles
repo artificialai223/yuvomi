@@ -3123,7 +3123,7 @@ main#component-root
                               min-width: auto
                               max-width: 100%
                               min-height: auto
-                              padding-left: max(0px, -10.2941% + 70.5882px, -9.09091% + 44.7273px)
+                              padding-left: max(0px, -10.2941% + 70.5882px, -9.09091% + 45.8182px)
                               overflow-x: visible
                               overflow-y: visible
                               aspect-ratio: 600 / 200

@@ -396,7 +396,7 @@ function markChangelogSeen(latestVersion?: string | null) {
     .catch(() => { /* still: siehe oben */ });
 }
 
-const CHANGELOG_URL = 'https://github.com/ulsklyc/yuvomi/blob/main/CHANGELOG.md';
+const CHANGELOG_URL = 'https://github.com/artificialai223/yuvomi/blob/main/CHANGELOG.md';
 
 export function showChangelogModal() {
   openModal({

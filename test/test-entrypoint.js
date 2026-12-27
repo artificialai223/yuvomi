@@ -24,12 +24,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './tmp-dir.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ENTRYPOINT = join(ROOT, 'entrypoint.sh');
+
+/**
+ * Proben 1 und 2 brauchen ein POSIX-sh. Auf Linux (CI) und macOS steht sie
+ * bereit; auf Windows faehrt Git-Bash dafuer ein - aber Git-Bash stellt
+ * /usr/bin VOR das uebergebene PATH, und dort liegt das echte id.exe: die
+ * Attrappen gewinnen die Namenssuche nicht. Die beiden Proben laufen dort
+ * nicht mit; abgedeckt werden sie von der CI und einem echten Container-Lauf.
+ */
+const POSIX_SH = process.platform === 'win32'
+  ? { skip: 'proben 1/2 brauchen ein POSIX-sh (Git-Bash stellt /usr/bin vor das PATH - die Attrappen waeren chancenlos)' }
+  : {};
 
 /**
  * Faehrt entrypoint.sh mit Attrappen. `uid` ist, was `id -u` meldet. Jede
@@ -64,7 +75,9 @@ function runEntrypoint(uid) {
   const result = spawnSync('sh', [ENTRYPOINT, 'sh', '-c', 'echo "cmd HOME=$HOME" >> "$LOG"'], {
     encoding: 'utf8',
     env: {
-      PATH: `${bin}:/usr/bin:/bin`,
+      // Die Attrappen vor, das echte PATH dahinter: auf Linux faende sh in
+      // /usr/bin:/bin ohnehin, auf Windows waere sonst kein sh auffindbar.
+      PATH: `${bin}${delimiter}${process.env.PATH || ''}`,
       HOME: '/root',
       LOG: log,
       DOCUMENT_STORAGE_LOCAL_PATH: docs,
@@ -73,7 +86,7 @@ function runEntrypoint(uid) {
   return { result, docs, lines: readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) };
 }
 
-test('started as root, the entrypoint chowns the volumes and drops to node with setpriv', () => {
+test('started as root, the entrypoint chowns the volumes and drops to node with setpriv', POSIX_SH, () => {
   const { result, docs, lines } = runEntrypoint(0);
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!lines.some((l) => l.startsWith('gosu ')), 'gosu must not be called');
@@ -87,7 +100,7 @@ test('started as root, the entrypoint chowns the volumes and drops to node with 
   ]);
 });
 
-test('started as non-root, the entrypoint runs the command directly', () => {
+test('started as non-root, the entrypoint runs the command directly', POSIX_SH, () => {
   const { result, lines } = runEntrypoint(1000);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(lines, ['cmd HOME=/root']);
