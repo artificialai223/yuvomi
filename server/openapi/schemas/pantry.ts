@@ -121,4 +121,33 @@ export const pantrySchemas = {
       },
     },
   },
+  // The request schema of POST /pantry/scan-diagnostics, checked by
+  // validateRequest() (#2810): one flush of the scan modal's session buffer.
+  // The route writes the lines; the schema is the whole gate - a missing
+  // reason or events, a reason outside the four flush causes and an events
+  // array over the cap answer the standard `validation` 400. The events
+  // themselves are the scanner's shape (a time offset, an event name,
+  // whatever the event carries) and pass as objects.
+  PantryScanDiagnosticsInput: {
+    type: 'object',
+    description: 'One flush of the Pantry barcode-scan session buffer: why the modal '
+      + 'flushed and the events it carries, oldest first.',
+    properties: {
+      reason: {
+        type: 'string',
+        enum: ['camera-error', 'decoder-down', 'confirm', 'close'],
+        description: 'Why the modal flushed: the camera could not start, the decoder went '
+          + 'down (import, wasm, canvas or blank frames), a code was confirmed into the '
+          + 'pantry, or the dialog closed.',
+      },
+      events: {
+        type: 'array',
+        maxItems: 500,
+        description: 'The session\'s buffered events. Each is a small object: `t` (ms since '
+          + 'the session opened), `e` (the event name) and whatever the event carries.',
+        items: { type: 'object' },
+      },
+    },
+    required: ['reason', 'events'],
+  },
 };

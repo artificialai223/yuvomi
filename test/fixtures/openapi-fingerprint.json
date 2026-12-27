@@ -177,6 +177,7 @@
 ["paths /api/v1/pantry/{itemId}/take/undo","0bb2b9eb6db98927df562f86d7cca14833a26692ddf7d259e1b788bdf7168497"],
 ["paths /api/v1/pantry/take/undo","0c20017fb7b0eeeb63846486c5ba5a9574be428f832ad17b283808ada0a08af8"],
 ["paths /api/v1/pantry/scan-settings","d6e9154016c441debf467762105ad08900d894772d858700d1955edf8531c98e"],
+["paths /api/v1/pantry/scan-diagnostics","e0d6b93cb32bad4983c3a8a1942cad085d826c7e0cf6d3a6e3f7ba9213e36a11"],
 ["paths /api/v1/pantry/scan-lookup/{code}","312270d6f41a7fe6d070f307704ae2c762a80cedf445656380154c81bcbd44e4"],
 ["paths /api/v1/inventory/locations","708ea0fa94200fd48d362201a5201a1426053df130f1fae62274357a490c4d5c"],
 ["paths /api/v1/inventory/locations/reorder","2e12486aa874ada9dc2df7644c903c374c0f5cb575436bc0a9b1573dc01e2b27"],
@@ -850,5 +851,6 @@
 ["schemas ContactResponse","4d93d151011e082fe95443447b894a7a4d9ade4543283a6e4d0b4cc6ab65233d"],
 ["schemas PantryProduct","330ed6fe028d11de3a0d968f0e47a917fdd66545c8cf2d26f658b1d3c1d34553"],
 ["schemas PantryListResponse","d1d2f7c7528ffea86befcf658ad67ccd6c539f6adf6ff1b701932df68d274fd5"],
-["schemas PantryScanSettingsInput","840a10e07924f1ca4ecac1598fb67ee79e2915fd68a49449cd36076eaaab7d62"]
+["schemas PantryScanSettingsInput","840a10e07924f1ca4ecac1598fb67ee79e2915fd68a49449cd36076eaaab7d62"],
+["schemas PantryScanDiagnosticsInput","808075ef3f7ddd864839d372582167c83ecbdb5d8d2dcd4b7d31296ce3b1575d"]
 ]

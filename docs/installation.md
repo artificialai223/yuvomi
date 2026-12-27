@@ -305,10 +305,10 @@ docker compose up -d
 
 Docker pulls `ghcr.io/artificialai223/yuvomi:latest` automatically. Nothing to build or install on the host, not even Node.js; the image carries the built app.
 
-> **Pinning a version.** Every release is also published under its exact version (`2.105.8`, never
+> **Pinning a version.** Every release is also published under its exact version (`2.105.9`, never
 > moved). Two tags move: `2.102` follows the latest patch of that minor, `main` the current
 > development state. To pin production to a known-good release,
-> set `image: ghcr.io/artificialai223/yuvomi:2.105.8` in your compose file and bump it
+> set `image: ghcr.io/artificialai223/yuvomi:2.105.9` in your compose file and bump it
 > deliberately; `latest` always points at the newest release.
 >
 > **Going back to an earlier release** is the same move in reverse: pin the previous tag and
@@ -324,7 +324,7 @@ Docker pulls `ghcr.io/artificialai223/yuvomi:latest` automatically. Nothing to b
 > image you are about to run is one GitHub built from a release tag of this repository:
 >
 > ```bash
-> cosign verify ghcr.io/artificialai223/yuvomi:2.105.8 \
+> cosign verify ghcr.io/artificialai223/yuvomi:2.105.9 \
 >   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
 >   --certificate-identity-regexp '^https://github.com/artificialai223/yuvomi/.github/workflows/docker-publish.yml@refs/tags/v'
 > ```
@@ -333,7 +333,7 @@ Docker pulls `ghcr.io/artificialai223/yuvomi:latest` automatically. Nothing to b
 > anything else means the image is not one this repository released. The `main` tag is
 > signed too, under `refs/heads/main`, which the pattern above deliberately excludes. Tags
 > published before September 2026 carry no signature. Provenance and SBOM travel inside the
-> image: `docker buildx imagetools inspect ghcr.io/artificialai223/yuvomi:2.105.8 --format '{{ json .Provenance }}'`.
+> image: `docker buildx imagetools inspect ghcr.io/artificialai223/yuvomi:2.105.9 --format '{{ json .Provenance }}'`.
 
 > **Verify a release tarball.** Releases from November 2026 on also carry the app as a tarball,
 > `yuvomi-<version>-dist.tar.gz` (one top-level folder `yuvomi-<version>/`), next to a
@@ -398,7 +398,7 @@ docker compose logs -f
 You should see output like:
 
 ```
-yuvomi  | {"ts":"...","level":"info","mod":"Yuvomi","msg":"Server running on port 3000 | Version 2.105.8"}
+yuvomi  | {"ts":"...","level":"info","mod":"Yuvomi","msg":"Server running on port 3000 | Version 2.105.9"}
 yuvomi  | {"ts":"...","level":"info","mod":"Yuvomi","msg":"Environment: production"}
 yuvomi  | {"ts":"...","level":"info","mod":"Sync","msg":"Auto-sync active every 15 minutes."}
 ```

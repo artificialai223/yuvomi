@@ -40,7 +40,11 @@
  *
  * DIAGNOSTICS: the button on the camera box opens the field panel - the
  * frame as the decoder sees it, the track's settings and the tick
- * counters. A kiosk cannot open a console; the panel is the console.
+ * counters. A kiosk cannot open a console; the panel is the console - and
+ * the session log is its other half: the modal buffers what happens and
+ * posts the buffer to POST /pantry/scan-diagnostics when the session ends
+ * (the decoder goes down, a code confirms, the dialog closes), so a field
+ * failure travels to the server's disk instead of staying on the device.
  *
  * CAMERA: opens with the facing stored for the account
  * (`pantry_scan_facing:user:<id>`, default `environment` = the back camera).
@@ -292,6 +296,70 @@ function beep(): void {
 }
 
 // --------------------------------------------------------
+// Session diagnostics
+// --------------------------------------------------------
+
+/** The flush causes the server's schema names (PantryScanDiagnosticsInput). */
+type ScanDiagReason = 'camera-error' | 'decoder-down' | 'confirm' | 'close';
+
+/** Events past this are dropped - a session is tens of them, the cap is the
+ *  guard against a loop nobody saw. */
+const DIAG_MAX_EVENTS = 400;
+
+/** Throw samples: at most this many per distinct message, and at most this
+ *  many distinct messages remembered. The repeated failure is the signal;
+ *  the fiftieth copy of it is noise. */
+const DIAG_THROW_SAMPLES = 2;
+const DIAG_THROW_MESSAGES = 8;
+
+interface ScanDiagEvent {
+  t: number;
+  e: string;
+  [key: string]: unknown;
+}
+
+interface ScanDiagLog {
+  note: (event: string, data?: Record<string, unknown>) => void;
+  noteThrow: (err: unknown, ms: number) => void;
+  flush: (reason: ScanDiagReason) => void;
+}
+
+/**
+ * The session log the kiosk cannot read: a kiosk cannot open a console, so
+ * the modal buffers what happens - camera, decoder, frames, errors - and
+ * posts the buffer to /pantry/scan-diagnostics when the session ends (the
+ * decoder goes down, a code confirms, the dialog closes). The server appends
+ * one JSON line per flush; the retrieval is a docker exec away. Always on,
+ * low volume: a flush with nothing buffered is never sent, the throw samples
+ * are deduped by message, and the POST is fire-and-forget - the scan never
+ * waits on the log, and a failing log never touches the scan.
+ */
+function createScanDiagLog(): ScanDiagLog {
+  const startedAt = Date.now();
+  const sessionId = `${startedAt.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const events: ScanDiagEvent[] = [];
+  const throws = new Map<string, number>();
+  const note = (event: string, data?: Record<string, unknown>): void => {
+    if (events.length >= DIAG_MAX_EVENTS) return;
+    events.push({ t: Date.now() - startedAt, e: event, ...(data ?? {}) });
+  };
+  const noteThrow = (err: unknown, ms: number): void => {
+    const message = String((err as Error | undefined)?.message ?? err).slice(0, 300) || 'unknown';
+    const seen = throws.get(message) ?? 0;
+    if (seen >= DIAG_THROW_SAMPLES) return;
+    if (seen === 0 && !throws.has(message) && throws.size >= DIAG_THROW_MESSAGES) return;
+    throws.set(message, seen + 1);
+    note('decode-throw', { ms, message, again: seen + 1 });
+  };
+  const flush = (reason: ScanDiagReason): void => {
+    if (!events.length) return;
+    const batch = events.splice(0, events.length);
+    void api.post('/pantry/scan-diagnostics', { reason, session: sessionId, events: batch }).catch(() => undefined);
+  };
+  return { note, noteThrow, flush };
+}
+
+// --------------------------------------------------------
 // Camera
 // --------------------------------------------------------
 
@@ -374,9 +442,19 @@ async function startScan(
   signal: AbortSignal,
   facing: ScanFacing = 'environment',
   onDecoderDown?: () => void,
+  diag?: ScanDiagLog,
 ): Promise<ScanSession> {
   const constraints = cameraConstraints(facing);
-  const stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
+  } catch (err) {
+    // Denied, none, busy: the caller shows the manual entry - the session log
+    // is the only place this failure is ever written down, so it goes out now.
+    diag?.note('camera-error', { facing, name: String((err as Error | undefined)?.name ?? err), message: String((err as Error | undefined)?.message ?? err).slice(0, 300) });
+    diag?.flush('camera-error');
+    throw err;
+  }
   if (signal.aborted) {
     stream.getTracks().forEach((track) => track.stop());
     throw new DOMException('aborted', 'AbortError');
@@ -393,6 +471,10 @@ async function startScan(
     applyConstraints?: (c: MediaTrackConstraints) => Promise<void>;
   };
   const hasTorch = Boolean((track.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined)?.torch);
+  // What the camera actually runs with - the settings are the track's own
+  // answer: the real resolution and frame rate, the facing it picked, the
+  // device behind it. The field report starts here.
+  diag?.note('camera', { facing, settings: track.getSettings?.() ?? null });
 
   let stopped = false;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
@@ -484,17 +566,31 @@ async function startScan(
   // stays open - the report goes the same way as a dead camera:
   // onDecoderDown, the dialog shows the manual entry.
   const startDecoder = async (): Promise<void> => {
-    let readerApi: typeof import('zxing-wasm/reader');
+    let readerApi: typeof import('zxing-wasm/reader') | undefined;
     try {
       readerApi = await import('zxing-wasm/reader');
       await readerApi.prepareZXingModule({
         overrides: { locateFile: (file: string) => `/vendor/zxing/${file}` },
         fireImmediately: true,
       });
-    } catch {
+      diag?.note('decoder-ready', { locateFile: '/vendor/zxing/' });
+    } catch (err) {
+      // import or prepare - which one is named by what was there when it
+      // threw. The stack rides along: on the kiosk this is the only place
+      // the failure is ever written down.
+      diag?.note(readerApi ? 'prepare-error' : 'import-error', {
+        name: String((err as Error | undefined)?.name ?? err),
+        message: String((err as Error | undefined)?.message ?? err).slice(0, 300),
+        stack: String((err as Error | undefined)?.stack ?? '').slice(0, 800),
+      });
+      diag?.flush('decoder-down');
       if (!stopped && !signal.aborted) onDecoderDown?.();
       return;
     }
+    // The catch returned, so the module is there; the const keeps the
+    // narrowing for the tick closure below (a captured let would not).
+    const reader = readerApi;
+    if (!reader) return;
     if (stopped || signal.aborted) return;
     // The frame goes through this canvas: the video's size, resized when a
     // late constraint changes it - a stale canvas decodes the wrong rectangle
@@ -503,6 +599,8 @@ async function startScan(
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) {
+      diag?.note('canvas-error');
+      diag?.flush('decoder-down');
       onDecoderDown?.();
       return;
     }
@@ -511,10 +609,14 @@ async function startScan(
     let decodeInFlight = false;
     let blankFrames = 0;
     let reportedDown = false;
+    let firstFrame = false;
+    let firstDecodeDone = false;
     const noteBlankFrame = (): void => {
       blankFrames += 1;
       if (blankFrames >= FRAME_GIVE_UP && !reportedDown) {
         reportedDown = true;
+        diag?.note('giveup', { blankFrames });
+        diag?.flush('decoder-down');
         onDecoderDown?.();
       }
     };
@@ -540,6 +642,7 @@ async function startScan(
       if (entry.hits === 1) nudgeFocus(); // the barcode is centre-frame: aim the focus at it
       if (entry.hits >= CONFIRM_HITS) {
         candidates.clear();
+        diag?.note('sighting', { code, hits: entry.hits });
         onCode(code);
       }
     };
@@ -552,6 +655,13 @@ async function startScan(
       if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
         noteBlankFrame();
         return;
+      }
+      // The first real frame: the stream is live, the decoder's work begins.
+      // Its dimensions and the track's frame rate are the field report's
+      // first two facts.
+      if (!firstFrame) {
+        firstFrame = true;
+        diag?.note('first-frame', { w: video.videoWidth, h: video.videoHeight, fps: track.getSettings?.().frameRate ?? null });
       }
       // A constraint that lands late (the tune's, or the camera's own
       // switch) changes the dimensions under the canvas - a stale canvas
@@ -572,20 +682,25 @@ async function startScan(
       void (async () => {
         try {
           ctx.drawImage(video, 0, 0, canvasWidth, canvasHeight);
-          const results = await readerApi.readBarcodes(ctx.getImageData(0, 0, canvasWidth, canvasHeight), READ_OPTIONS);
+          const results = await reader.readBarcodes(ctx.getImageData(0, 0, canvasWidth, canvasHeight), READ_OPTIONS);
           diagnostics.lastDecodeMs = Math.round(performance.now() - decodeStartedAt);
+          if (!firstDecodeDone) {
+            firstDecodeDone = true;
+            diag?.note('decode-first', { ms: diagnostics.lastDecodeMs, w: canvasWidth, h: canvasHeight, hits: results.length });
+          }
           const code = results[0]?.text;
           if (code) {
             diagnostics.findings += 1;
             diagnostics.lastCode = code;
             noteSighting(code);
           }
-        } catch {
+        } catch (err) {
           // The empty frame is the everyday case: readBarcodes returns [] -
           // no error, no give-up. Anything thrown (a frame the engine
           // rejects, a dead canvas, a lost wasm instance) counts toward the
           // give-up, the same as frames without pixels.
           diagnostics.lastDecodeMs = Math.round(performance.now() - decodeStartedAt);
+          diag?.noteThrow(err, diagnostics.lastDecodeMs);
           noteBlankFrame();
         } finally {
           decodeInFlight = false;
@@ -621,6 +736,12 @@ export async function openBarcodeScanModal(): Promise<void> {
   let lastCodeAt = 0;
   let foundProduct: OffProduct | null = null;
   let foundCode = '';
+  // The session log: this dialog's buffer of what happened, posted to
+  // /pantry/scan-diagnostics when the session ends (the decoder goes down,
+  // a code confirms, the dialog closes). One log per open dialog - a flip
+  // restarts the stream, not the log.
+  const diag = createScanDiagLog();
+  diag.note('open', { facing: settings.facing, template: template ? 'set' : 'none' });
   // The dialog is open until onClose runs. handleCode must NOT close it from
   // formStage.hidden: setStage('progress') hides the form itself, so asking
   // about the lookup's answer would always be "closed".
@@ -686,18 +807,20 @@ export async function openBarcodeScanModal(): Promise<void> {
   }
 
   /** The shared path from code to form - scan and manual entry alike. */
-  async function handleCode(raw: string): Promise<void> {
+  async function handleCode(raw: string, source: 'scan' | 'manual' = 'scan'): Promise<void> {
     const code = String(raw || '').trim();
     if (!code) return;
     if (code === lastCode && Date.now() - lastCodeAt < DUPLICATE_GUARD_MS) return;
     lastCode = code;
     lastCodeAt = Date.now();
     foundCode = code;
+    diag.note('code', { code, source });
     beep();
     session?.stop();
     session = null;
     setStage('progress');
     foundProduct = await lookupProduct(code);
+    diag.note('lookup', { code, found: Boolean(foundProduct) });
     if (!formStage || !dialogOpen) return; // the dialog is already closed
     fillForm();
     setStage('form');
@@ -714,11 +837,12 @@ export async function openBarcodeScanModal(): Promise<void> {
     if (!videoEl || stage !== 'scan') return;
     primeAudio(); // a tap on the flip button is a gesture - take the context with it
     facing = facing === 'environment' ? 'user' : 'environment';
+    diag.note('flip', { facing });
     const flipSignal = new AbortController();
     session?.stop();
     session = null;
     try {
-      const scanned = await startScan(videoEl, (code) => void handleCode(code), flipSignal.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback')));
+      const scanned = await startScan(videoEl, (code) => void handleCode(code), flipSignal.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback')), diag);
       if (!dialogOpen) { scanned.stop(); return; } // the dialog is already closed
       session = scanned;
       if (scanned.hasTorch && torchBtn) torchBtn.hidden = false;
@@ -836,6 +960,8 @@ export async function openBarcodeScanModal(): Promise<void> {
     try {
       const res = await api.post('/pantry', payload);
       state.items.push(res.data);
+      diag.note('confirm', { code: foundCode, name });
+      diag.flush('confirm');
       await reloadAfterSave(() => loadPantry());
       // Close only THIS dialog, not one that opened during the request
       // (#1997) - like saveItem() in dialogs/item.ts.
@@ -958,12 +1084,12 @@ export async function openBarcodeScanModal(): Promise<void> {
       // as the scan.
       body.querySelector('#pantry-scan-manual-lookup')?.addEventListener('click', () => {
         const input = body.querySelector<HTMLInputElement>('#pantry-scan-code');
-        void handleCode(input?.value || '');
+        void handleCode(input?.value || '', 'manual');
       });
       body.querySelector('#pantry-scan-code')?.addEventListener('keydown', (event) => {
         if ((event as KeyboardEvent).key === 'Enter') {
           const input = body.querySelector<HTMLInputElement>('#pantry-scan-code');
-          void handleCode(input?.value || '');
+          void handleCode(input?.value || '', 'manual');
         }
       });
 
@@ -990,7 +1116,7 @@ export async function openBarcodeScanModal(): Promise<void> {
 
       // The camera runs as soon as the markup is in the document.
       if (videoEl) {
-        void startScan(videoEl, (code) => void handleCode(code), lifecycle.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback'))).then((scanned) => {
+        void startScan(videoEl, (code) => void handleCode(code), lifecycle.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback')), diag).then((scanned) => {
           session = scanned;
           if (scanned.hasTorch && torchBtn && stage === 'scan') {
             torchBtn.hidden = false;
@@ -1025,6 +1151,8 @@ export async function openBarcodeScanModal(): Promise<void> {
       session?.stop();
       session = null;
       if (diagTimer) { clearTimeout(diagTimer); diagTimer = undefined; }
+      // The last flush: whatever the session buffered, the disk keeps it.
+      diag.flush('close');
     },
   });
 }

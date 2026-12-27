@@ -416,6 +416,7 @@ export class FakeElement {
    *  No-op - die Pixel des Frames kommen ueber den __zxingDecode-Stub von
    *  readBarcodes - und getImageData liefert leere RGBA-Daten in der
    *  gewuenschten Groesse. */
+  /** @param {string} kind */
   getContext(kind) {
     if (this.tagName !== 'CANVAS' || kind !== '2d') return null;
     return {

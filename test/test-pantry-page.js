@@ -623,6 +623,44 @@ test('When the decoder goes down the dialog shows the manual entry: a camera tha
   }
 });
 
+test('The session log rides to the server: the decoder-down give-up flushes the buffer to /pantry/scan-diagnostics', async () => {
+  // The kiosk console (v2.105.9): the modal buffers what happens and posts
+  // the buffer when the session ends. A camera that never delivers pixels
+  // counts 24 frames down - the flush must carry the story: the open, the
+  // camera, the rejected frames (deduped samples) and the give-up itself.
+  const /** @type {any[]} */ calls = [];
+  const restore = await fakeScanCamera({}, calls);
+  const g = /** @type {any} */ (globalThis);
+  // A frame the reader rejects: unlike a blank '' frame a throw counts
+  // toward the give-up, so 24 of them trip it in ~3s.
+  g.__zxingDecode = () => { throw new Error('no barcode'); };
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      // 24 frames at the real 125ms tick, then the give-up and the flush.
+      await new Promise((done) => globalThis.setTimeout(done, 4200));
+      const flush = page.bodies.find((/** @type {any[]} */ b) => b[1] === '/pantry/scan-diagnostics');
+      assert.ok(flush, 'the give-up flushed the session buffer to the server');
+      const body = /** @type {any} */ (flush[2]);
+      assert.equal(body.reason, 'decoder-down');
+      assert.ok(Array.isArray(body.events) && body.events.length > 0, 'the buffer is not empty');
+      const names = body.events.map((/** @type {any} */ e) => e.e);
+      assert.ok(names.includes('open'), 'the session starts with the open');
+      assert.ok(names.includes('camera'), 'the track settings ride along');
+      assert.ok(names.includes('decoder-ready'), 'the decoder got up before it went down');
+      assert.ok(names.includes('decode-throw'), 'a rejected frame was sampled');
+      assert.ok(names.filter((/** @type {string} */ e) => e === 'decode-throw').length <= 2, 'the throws are deduped samples, not a stream');
+      assert.ok(names.includes('giveup'), 'the give-up is the last word');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    restore();
+  }
+});
+
 /**
  * A camera for the harness: fake stream, play() on the FakeElement, a track
  * whose capabilities the test names and whose applyConstraints calls land in

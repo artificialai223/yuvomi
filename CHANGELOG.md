@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.9] - 2026-12-27
+
+### Added
+- **The scan modal writes its story to the server**. The wall iPad kiosk
+  cannot open a console: when the scan goes quiet - straight to the manual
+  entry, no camera picture, no word about why - nothing recorded it. The
+  modal now buffers what happens in a session (camera, decoder, frames,
+  errors, the code that confirmed) and posts the buffer when the session
+  ends: the decoder goes down, a code is confirmed, the dialog closes.
+  The disk is the console - one JSON line per flush in
+  `pantry-scan-diagnostics.log` in the data directory, a mirror line in the
+  server log, rotated at 2 MB.
+
 ## [2.105.8] - 2026-12-27
 
 ### Changed

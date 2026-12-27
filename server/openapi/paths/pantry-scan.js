@@ -34,6 +34,23 @@ export function pantryScanPaths() {
           + 'always names the effective values for the caller.',
       })),
     },
+    '/api/v1/pantry/scan-diagnostics': {
+      post: withValidationRefusal(op({
+        summary: 'Report pantry barcode-scan session diagnostics',
+        tag: 'Pantry',
+        stateChanging: true,
+        requestBody: jsonBody('#/components/schemas/PantryScanDiagnosticsInput'),
+        description: 'The scan modal buffers what happened in a session - camera, decoder, '
+          + 'frames, errors - and posts the buffer here when the session ends: the decoder '
+          + 'goes down, a code is confirmed, the dialog closes. The wall iPad kiosk cannot '
+          + 'open a console, so the server\'s disk is the console: one JSON line per flush '
+          + 'in `pantry-scan-diagnostics.log` in the data directory, a mirror line in the '
+          + 'server log, rotated at 2 MB. Every member with Pantry access may report - the '
+          + 'wall tablet scans with a member account. A body that is no object, a `reason` '
+          + 'outside the four flush causes, missing `events` and an events array over the '
+          + 'cap answer 400 with `reason: \'validation\'`.',
+      })),
+    },
     '/api/v1/pantry/scan-lookup/{code}': {
       get: op({
         summary: 'Look a barcode up on Open Food Facts',
