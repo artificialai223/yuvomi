@@ -40,9 +40,9 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
  * utils/phone-lib.ts und erst bei Bedarf geladen. Dasselbe Paket nutzt der Server,
  * deshalb `dependencies` und EIN Pin fuer beide.
  * sortablejs: Ziehen in Listen (#3605), nur in utils/sortable.ts und erst bei Bedarf.
- * @zxing/library: Der 1D-Fallback-Decoder des Barcodescans im Vorrat
- * (pages/pantry/barcode-scan.ts), nur wenn die native BarcodeDetector fehlt -
- * dynamischer Import, eigener Chunk.
+ * @zxing/library: Der Decoder des Barcodescans im Vorrat
+ * (pages/pantry/barcode-scan.ts) - ein Motor auf jeder Plattform, alle
+ * Formate; dynamischer Import, eigener Chunk.
  * ts-custom-error: Laufzeit-Helfer (Custom-Error-Klassen) von
  * @zxing/library; landet transitiv in dessen Chunk, wird nie direkt
  * importiert und hat deshalb keinen eigenen Pin.

@@ -583,23 +583,15 @@ test('The scan beeps: the audio context is created on open (inside the gesture),
   }
 });
 
-test('When the decoder goes down the dialog shows the manual entry: a throwing native detector counts every frame - and when zxing fails too, the fallback comes', async () => {
-  // A native detector that never fires (every frame throws), and a camera
-  // for the harness: fake stream, play() on the FakeElement. zxing gets the
-  // same fake clip - no real HTMLVideoElement instance, so zxing fails at
-  // attach (ReferenceError in prepareVideoElement), and that must not stay
-  // silent.
+test('When the decoder goes down the dialog shows the manual entry: a camera that never delivers pixels counts the frames down and the fallback comes', async () => {
+  // A camera for the harness: fake stream, play() on the FakeElement. The
+  // fake clip never reaches HAVE_CURRENT_DATA, so every frame is blank -
+  // twelve of them (~3s at the 250ms tick) and the decoder reports down;
+  // that must not stay silent.
   const { FakeElement } = await import('./fake-dom.js');
   FakeElement.prototype.play = () => Promise.resolve();
-  /** @type {any} */
-  class ThrowingDetector {
-    detect() { throw new Error('video not ready'); }
-  }
-  const g = /** @type {any} */ (globalThis);
   const nav = /** @type {any} */ (globalThis.navigator);
-  const prevDetector = g.BarcodeDetector;
   const prevMedia = nav.mediaDevices;
-  g.BarcodeDetector = ThrowingDetector;
   Object.defineProperty(nav, 'mediaDevices', {
     value: {
       getUserMedia: async () => ({
@@ -614,8 +606,8 @@ test('When the decoder goes down the dialog shows the manual entry: a throwing n
     await withPantry(FULL, async (page) => {
       await page.tap('.page-toolbar [data-action="scan-barcode"]');
       const { panel } = page.openDialog();
-      // 12 frames at real 250ms, then zxing and its failure: the dialog
-      // shows the manual entry with the manualFallback hint. settle() is
+      // 12 blank frames at real 250ms, then the give-up: the dialog shows
+      // the manual entry with the manualFallback hint. settle() is
       // setImmediate rounds - the real timer cadence needs real time.
       await new Promise((resolve) => globalThis.setTimeout(resolve, 4200));
       const box = /** @type {any} */ (panel.querySelector('#pantry-scan-fallback'));
@@ -625,8 +617,6 @@ test('When the decoder goes down the dialog shows the manual entry: a throwing n
       assert.equal(text.textContent, 'extensions.pantry-scan.manualFallback');
     });
   } finally {
-    if (prevDetector === undefined) delete g.BarcodeDetector;
-    else g.BarcodeDetector = prevDetector;
     if (prevMedia === undefined) delete nav.mediaDevices;
     else nav.mediaDevices = prevMedia;
     delete FakeElement.prototype.play;

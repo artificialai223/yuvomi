@@ -1,6 +1,6 @@
-<!-- version: 2.105.3 -->
-Two fixes for the pantry barcode scan: a native detector that threw on every frame no longer blocks the bundled fallback decoder from taking over, and if even that fails the dialog offers the manual-entry field instead of dying quietly. The camera flip is now stored per account, so every member - the wall tablet included - keeps its own flip across sessions instead of falling back to the rear camera each time.
+<!-- version: 2.105.4 -->
+The barcode scan no longer leans on the browser's native barcode detector. The handover from the native detector to the bundled engine re-attached the camera stream to the already-running video and waited for a playing event that never came: the phone stopped scanning after three seconds with an error toast, and the wall iPad - with no native detector at all - showed the camera but decoded nothing. Every frame is decoded by the bundled zxing engine on every platform now, on the scan's own frame timer, covering every 1D and 2D format it knows. A camera that never delivers pixels still reports after about three seconds, and the dialog offers the manual-entry field.
 
 There is nothing to prepare for this update, and the database keeps its structure.
 
-Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.3
+Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.4

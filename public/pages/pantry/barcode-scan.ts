@@ -5,16 +5,19 @@
  *          and the item created in the pantry. The dialog is staged - scan,
  *          lookup, confirm form - in ONE openModal, three stages.
  * Dependencies: /api.js, /i18n.js, @zxing/library (dynamic import, own chunk -
- *        the safety net for when the native detector never fires)
+ *        the decoder: it scans the camera frames itself)
  *
  * Part of the pantry page; the entry and the order of the layers: pantry/index.ts.
  *
- * DECODER: the native BarcodeDetector first (Android Chrome, Safari 17+), then
- * the bundled zxing fallback for 1D codes - on the same stream the camera
- * holds. Without the native detector zxing runs from the start; when it never
- * fires (WebKit detectors decode 1D sporadically at best), it takes over
- * after ~3s of empty frames. Both tick at ~250ms; a 5s duplicate guard keeps
- * the same code from firing again right after being put down.
+ * DECODER: one engine on every platform - zxing. Every 250ms the current
+ * video frame goes through zxing's own canvas pipeline to the MultiFormat
+ * reader: every 1D and 2D format zxing knows, no platform detector in the
+ * way - a native BarcodeDetector is only as good as its platform's 1D
+ * support, and the wall iPad's never fired. A frame without a finding is
+ * no error; a camera that never delivers pixels (~3s) or a decoder that
+ * cannot start reports via onDecoderDown - the dialog then shows the
+ * manual entry. A 5s duplicate guard keeps the same code from firing
+ * again right after being put down.
  *
  * CAMERA: opens with the facing stored for the account
  * (`pantry_scan_facing:user:<id>`, default `environment` = the back camera).
@@ -268,11 +271,13 @@ function beep(): void {
 // Camera
 // --------------------------------------------------------
 
-const DECODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'itf', 'code_39'];
+/** The scan cadence: one frame every 250ms. The decode is synchronous, the
+ *  timer queues the next frame behind the previous one. */
+const SCAN_TICK_MS = 250;
 
-/** Empty native frames (~3s at the 250ms tick) before zxing takes over -
- *  the safety net for detectors that never find 1D codes. */
-const NATIVE_EMPTY_LIMIT = 12;
+/** Frames in a row without readable pixels (~3s) before the decoder is
+ *  declared down - a camera that never delivers must not scan in silence. */
+const FRAME_GIVE_UP = 12;
 
 /** The constraints for one facing - only the facingMode changes. */
 function cameraConstraints(facing: ScanFacing): MediaTrackConstraints {
@@ -290,9 +295,9 @@ interface ScanSession {
 }
 
 /**
- * Camera + decoder: the native BarcodeDetector first, otherwise zxing. The
- * return value stops both - the stream and the decoder run - and may run
- * more than once (back to the scan).
+ * Camera + decoder: zxing on the frames drawn from the stream. The return
+ * value stops both - the stream and the scan loop - and may run more than
+ * once (back to the scan).
  */
 async function startScan(
   video: HTMLVideoElement,
@@ -321,15 +326,12 @@ async function startScan(
   const hasTorch = Boolean((track.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined)?.torch);
 
   let stopped = false;
-  let detectorTimer: ReturnType<typeof setTimeout> | undefined;
-  let zxingReset: (() => void) | null = null;
-  let zxingStarted = false;
+  let scanTimer: ReturnType<typeof setTimeout> | undefined;
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    if (detectorTimer) clearTimeout(detectorTimer);
-    zxingReset?.();
+    if (scanTimer) clearTimeout(scanTimer);
     stream.getTracks().forEach((item) => item.stop());
     video.srcObject = null;
   };
@@ -344,63 +346,55 @@ async function startScan(
 
   signal.addEventListener('abort', stop, { once: true });
 
-  // The fallback decoder: zxing 1D on the stream we already hold
-  // (decodeFromStream - no second getUserMedia). The dynamic import keeps
-  // the package out of the main chunk (vendor-policy counts the module
-  // graph, not dependencies). When IT fails - the chunk did not load, the
-  // stream is unreadable for zxing - it reports via onDecoderDown so the
-  // dialog shows the manual entry instead of dying silently.
-  const runZxing = async (): Promise<void> => {
-    if (zxingStarted || stopped || signal.aborted) return;
-    zxingStarted = true;
+  // The decoder: zxing on the stream's frames - one engine on every platform,
+  // every format zxing knows. Each tick hands the video element to zxing's
+  // own canvas pipeline (BrowserCodeReader.decode: the frame drawn at video
+  // size, HybridBinarizer, a GlobalHistogram retry on the empty frames); the
+  // dynamic import keeps the package out of the main chunk (vendor-policy
+  // counts the module graph, not dependencies). When the import itself fails
+  // the stream stays open - the report goes the same way as a dead camera:
+  // onDecoderDown, the dialog shows the manual entry.
+  const startDecoder = async (): Promise<void> => {
+    let zxing: typeof import('@zxing/library');
     try {
-      const { BrowserMultiFormatReader } = await import('@zxing/library');
-      if (stopped || signal.aborted) return;
-      const reader = new BrowserMultiFormatReader(undefined, 250);
-      zxingReset = () => reader.reset();
-      await reader.decodeFromStream(stream, video, (result) => {
-        if (result && !stopped && !signal.aborted) onCode(result.getText());
-      });
+      zxing = await import('@zxing/library');
     } catch {
       if (!stopped && !signal.aborted) onDecoderDown?.();
+      return;
     }
-  };
-
-  if (typeof BarcodeDetector !== 'undefined') {
-    // Safety net: WebKit (Safari 17+) has a BarcodeDetector but decodes
-    // 1D codes sporadically at best - a detector that never fires is no
-    // different from "not aimed yet". After NATIVE_EMPTY_LIMIT empty frames
-    // zxing takes over for the rest of the session; an early switch is
-    // harmless, it decodes EAN-13 anyway.
-    const detector = new BarcodeDetector({ formats: DECODE_FORMATS });
-    let emptyFrames = 0;
-    const tick = async () => {
-      if (stopped || signal.aborted || zxingStarted) return;
-      // Thrown frames count as empty: when the detector throws (frame not
-      // ready yet, WebKit mood) a silent catch would hold the counter at
-      // null and zxing would never take over.
-      let codes: Array<{ rawValue: string }> | null = null;
-      try {
-        codes = await detector.detect(video);
-      } catch { /* a frame without a finding is no error */ }
-      if (stopped || signal.aborted || zxingStarted) return;
-      if (codes && codes.length > 0) {
-        onCode(codes[0].rawValue);
-      } else {
-        emptyFrames += 1;
-        if (emptyFrames >= NATIVE_EMPTY_LIMIT) {
-          void runZxing().catch(() => undefined);
-          return;
-        }
+    if (stopped || signal.aborted) return;
+    const reader = new zxing.BrowserMultiFormatReader();
+    let blankFrames = 0;
+    let reportedDown = false;
+    const noteBlankFrame = (): void => {
+      blankFrames += 1;
+      if (blankFrames >= FRAME_GIVE_UP && !reportedDown) {
+        reportedDown = true;
+        onDecoderDown?.();
       }
-      if (!stopped && !signal.aborted) detectorTimer = setTimeout(tick, 250);
     };
-    void tick();
-  } else {
-    // No native detector: zxing directly. A rejection propagates into the
-    // mount call - there showFallback shows the manual entry.
-    await runZxing();
-  }
+    const tick = (): void => {
+      if (stopped || signal.aborted) return;
+      scanTimer = setTimeout(tick, SCAN_TICK_MS);
+      // readyState >= 2 (HAVE_CURRENT_DATA) and both dimensions are the two
+      // conditions for a real frame - everything before that draws nothing.
+      if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+        noteBlankFrame();
+        return;
+      }
+      try {
+        const code = reader.decode(video)?.getText();
+        if (code) onCode(code);
+      } catch (error) {
+        // NotFoundException is the everyday case: this frame has no barcode.
+        // Anything else (a frame the reader rejects, a dead canvas) counts
+        // toward the give-up, the same as frames without pixels.
+        if (!(error instanceof zxing.NotFoundException)) noteBlankFrame();
+      }
+    };
+    tick();
+  };
+  void startDecoder();
 
   return { stop, setTorch, hasTorch };
 }
@@ -755,16 +749,4 @@ export async function openBarcodeScanModal(): Promise<void> {
       session = null;
     },
   });
-}
-
-// --------------------------------------------------------
-// The type for the native BarcodeDetector (lib.dom does not know it everywhere)
-// --------------------------------------------------------
-
-interface BarcodeDetectorDict {
-  formats?: string[];
-}
-declare class BarcodeDetector {
-  constructor(options?: BarcodeDetectorDict);
-  detect(image: CanvasImageSource): Promise<Array<{ rawValue: string }>>;
 }

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.4] - 2026-12-28
+
+### Changed
+- **The barcode scan runs one decoder on every platform**. The scan preferred the
+  browser's native BarcodeDetector and handed over to the bundled zxing engine only
+  after empty frames - but the handover was the weak point on both field devices:
+  it re-attached the camera stream to the already-running video and waited for a
+  fresh playing event that never came. The phone scanned for the first three
+  seconds and then stopped at the handover with an error toast; the wall iPad, with
+  no native detector to begin with, showed the camera and decoded nothing, silently,
+  because that path had no give-up. The native detector is gone: every frame now
+  goes through the bundled zxing engine on every platform, decoding every 1D and 2D
+  format it knows, on the scan's own frame timer. A camera that never delivers
+  pixels still reports after about 3 seconds, and the dialog shows the manual-entry
+  field.
+
 ## [2.105.3] - 2026-12-28
 
 ### Fixed
