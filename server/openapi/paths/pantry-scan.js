@@ -8,8 +8,9 @@ export function pantryScanPaths() {
         tag: 'Pantry',
         description: 'The name template the Pantry page "Add from Barcode" modal prefills the item '
           + 'name with, and the variables it may hold (`{brand}`, `{item}`, `{quantity}`, '
-          + '`{category}`). Readable by every member with access to the Pantry module: the scan '
-          + 'modal runs on the Pantry page, and a member who scans reads the template with it.',
+          + '`{category}`), plus the camera facing the modal opens with (`environment` or `user`). '
+          + 'Readable by every member with access to the Pantry module: the scan modal runs on the '
+          + 'Pantry page, and a member who scans reads the settings with it.',
       }),
       put: withValidationRefusal(op({
         summary: 'Update pantry barcode-scan settings',
@@ -17,10 +18,13 @@ export function pantryScanPaths() {
         admin: true,
         stateChanging: true,
         requestBody: jsonBody('#/components/schemas/PantryScanSettingsInput'),
-        description: 'Stores the template, trimmed. A missing body, a body that is no object and a '
-          + '`template` that is not text or is longer than 200 characters answer 400 with '
-          + '`reason: \'validation\'`. An empty template stores empty and reads back the default '
-          + '`{brand} - {item}`; the answer always names the effective template.',
+        description: 'Partial: `template` and `facing` are each written only when the body carries '
+          + 'them - the settings sheet sends the template, the scan modal\'s camera flip sends the '
+          + 'facing. The template is stored trimmed; a missing body, a body that is no object, a '
+          + '`template` that is not text or is longer than 200 characters and a `facing` outside '
+          + '`environment`/`user` answer 400 with `reason: \'validation\'`. An empty template stores '
+          + 'empty and reads back the default `{brand} - {item}`; the answer always names the '
+          + 'effective values.',
       })),
     },
     '/api/v1/pantry/scan-lookup/{code}': {

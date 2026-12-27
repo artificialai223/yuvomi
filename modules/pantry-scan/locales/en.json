@@ -1,6 +1,7 @@
 {
   "title": "Add from Barcode",
   "torch": "Torch",
+  "flipCamera": "Switch camera",
   "codeLabel": "Barcode",
   "codePlaceholder": "e.g. 4006381333931",
   "lookup": "Look up",

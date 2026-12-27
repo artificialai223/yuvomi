@@ -1,6 +1,7 @@
 {
   "title": "Aus Barcode hinzufügen",
   "torch": "Taschenlampe",
+  "flipCamera": "Kamera wechseln",
   "codeLabel": "Barcode",
   "codePlaceholder": "z. B. 4006381333931",
   "lookup": "Nachschlagen",

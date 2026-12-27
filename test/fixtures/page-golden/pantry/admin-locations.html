@@ -78,26 +78,14 @@
         </span>
       </label>
       <div class="page-toolbar__actions">
-        <button aria-expanded="false" aria-haspopup="menu" aria-label="Weitere Aktionen" class="btn btn--icon btn--secondary page-tools-btn popover-menu__trigger" popovertarget="pantry-tools-menu" title="Weitere Aktionen" type="button">
-          <i aria-hidden="true" class="icon-md" data-lucide="ellipsis">
+        <button aria-label="Lagerorte verwalten" class="btn btn--icon btn--secondary page-tools-btn page-tools-btn--direct" data-action="manage-locations" title="Lagerorte verwalten" type="button">
+          <i aria-hidden="true" class="icon-md" data-lucide="map-pin">
           </i>
         </button>
-        <div class="popover-menu" id="pantry-tools-menu" popover role="menu">
-          <button class="popover-menu__item" data-action="scan-barcode" role="menuitem" type="button">
-            <i aria-hidden="true" class="icon-md" data-lucide="scan-barcode">
-            </i>
-            <span>
-              extensions.pantry-scan.title
-            </span>
-          </button>
-          <button class="popover-menu__item" data-action="manage-locations" role="menuitem" type="button">
-            <i aria-hidden="true" class="icon-md" data-lucide="map-pin">
-            </i>
-            <span>
-              Lagerorte verwalten
-            </span>
-          </button>
-        </div>
+        <button aria-label="extensions.pantry-scan.title" class="btn btn--icon btn--secondary page-tools-btn page-tools-btn--direct" data-action="scan-barcode" title="extensions.pantry-scan.title" type="button">
+          <i aria-hidden="true" class="icon-md" data-lucide="scan-barcode">
+          </i>
+        </button>
       </div>
     </div>
     <div class="pantry-body">

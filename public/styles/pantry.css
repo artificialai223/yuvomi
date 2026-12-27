@@ -627,6 +627,27 @@
   cursor: pointer;
 }
 
+/* Der Flip-Knopf: Rueck- <-> Front-Kamera (facingMode, gespeichert in
+ * pantry_scan_facing). Links von der Taschenlampe, gleiche 44pt-Groesse;
+ * sichtbar, sobald der Stream laeuft. */
+.barcode-scan__flip {
+  position: absolute;
+  right: 62px;
+  bottom: 10px;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+
 /* Ohne Kamera (Verweigerung, kein Geraet, belegt): Meldung, Code-Feld und
  * Nachschlagen an Stelle des Kastens. */
 .barcode-scan__fallback {

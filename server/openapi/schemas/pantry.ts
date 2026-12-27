@@ -96,11 +96,13 @@ export const pantrySchemas = {
   // The request schema of PUT /pantry/scan-settings, checked by
   // validateRequest() (#2810). The route holds no reason of its own - it trims
   // and stores what the schema let through - so the schema carries no
-  // `x-reason` either, and a refusal is the standard `validation`.
+  // `x-reason` either, and a refusal is the standard `validation`. The PUT is
+  // partial: the settings sheet sends `template`, the scan modal's camera flip
+  // sends `facing`; a field the body omits keeps what is stored.
   PantryScanSettingsInput: {
     type: 'object',
-    description: 'The settings of the Pantry barcode scan, stored as one text value.',
-    required: ['template'],
+    description: 'The settings of the Pantry barcode scan, stored as two values: the name '
+      + 'template and the camera facing. A body may carry either, both, or neither.',
     properties: {
       template: {
         type: 'string',
@@ -108,6 +110,13 @@ export const pantrySchemas = {
         description: 'The name template the scan modal prefills with, at most 200 characters. '
           + 'Variables: `{brand}`, `{item}`, `{quantity}`, `{category}`; a brace the template '
           + 'engine does not know stays as typed. `""` restores the default `{brand} - {item}`.',
+      },
+      facing: {
+        type: 'string',
+        enum: ['environment', 'user'],
+        description: 'The camera the scan modal opens with: `environment` (the back camera, '
+          + 'the default) or `user` (the front one, for a device the scanner faces - the wall '
+          + 'tablet). The flip button in the scan modal stores what it switched to.',
       },
     },
   },

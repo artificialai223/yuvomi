@@ -14,6 +14,12 @@
  * ein 5s Duplicate-Guard verhindert, dass derselbe Code nach dem Zuruecklegen
  * sofort erneut ausloest.
  *
+ * KAMERA: geoeffnet wird mit der im sync_config gespeicherten Ausrichtung
+ * (`pantry_scan_facing`, Default `environment` = zurueck). Der Flip-Knopf am
+ * Kasten startet den Stream mit der anderen Ausrichtung neu und schickt sie
+ * per PUT /pantry/scan-settings - gespeichert werden darf sie nur als Admin,
+ * ein Member flippt fuer die laufende Sitzung.
+ *
  * NAMENSTEMPLAT: kommt von GET /pantry/scan-settings (die Modul-Einstellungen
  * unter Settings > Modules) und befuellt NUR das Namensfeld - editing bleibt.
  * Leere Template-Teile lassen ihr Trennzeichen fallen: "{brand} - {item}" ohne
@@ -141,13 +147,28 @@ export function applyTemplate(template: string, vars: TemplateVars): string {
   return parts.join('').replace(/\s{2,}/g, ' ').trim();
 }
 
-async function loadScanTemplate(): Promise<string> {
+// --------------------------------------------------------
+// Kamera-Ausrichtung
+// --------------------------------------------------------
+
+/** Die Rueck- (`environment`) oder die Front-Kamera (`user`) des Geraets. */
+export type ScanFacing = 'environment' | 'user';
+
+interface ScanSettings { template: string; facing: ScanFacing }
+
+/**
+ * Vorlage UND Ausrichtung aus einem GET. Ein Fehler laesst beim Default
+ * stehen - die Kamera ohne gespeicherte Auswahl ist der Regelfall, nicht der
+ * Fehlerfall.
+ */
+async function loadScanSettings(): Promise<ScanSettings> {
   try {
     const res = await api.get('/pantry/scan-settings');
     const template = String(res.data?.template || '').trim();
-    return template || DEFAULT_TEMPLATE;
+    const facing = res.data?.facing === 'user' ? 'user' : 'environment';
+    return { template: template || DEFAULT_TEMPLATE, facing };
   } catch {
-    return DEFAULT_TEMPLATE;
+    return { template: DEFAULT_TEMPLATE, facing: 'environment' };
   }
 }
 
@@ -230,11 +251,15 @@ function beep(): void {
 // --------------------------------------------------------
 
 const DECODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'itf', 'code_39'];
-const CAMERA_CONSTRAINTS: MediaTrackConstraints = {
-  facingMode: { ideal: 'environment' },
-  width: { ideal: 1280 },
-  height: { ideal: 720 },
-};
+
+/** Die Constraints fuer eine Ausrichtung - nur das facingMode wechselt. */
+function cameraConstraints(facing: ScanFacing): MediaTrackConstraints {
+  return {
+    facingMode: { ideal: facing },
+    width: { ideal: 1280 },
+    height: { ideal: 720 },
+  };
+}
 
 interface ScanSession {
   stop: () => void;
@@ -251,8 +276,10 @@ async function startScan(
   video: HTMLVideoElement,
   onCode: (code: string) => void,
   signal: AbortSignal,
+  facing: ScanFacing = 'environment',
 ): Promise<ScanSession> {
-  const stream = await navigator.mediaDevices.getUserMedia({ video: CAMERA_CONSTRAINTS, audio: false });
+  const constraints = cameraConstraints(facing);
+  const stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
   if (signal.aborted) {
     stream.getTracks().forEach((track) => track.stop());
     throw new DOMException('aborted', 'AbortError');
@@ -307,7 +334,7 @@ async function startScan(
     if (stopped || signal.aborted) return { stop, setTorch, hasTorch };
     const reader = new BrowserMultiFormatReader(undefined, 250);
     zxingReset = () => reader.reset();
-    void reader.decodeFromConstraints(CAMERA_CONSTRAINTS, video, (result) => {
+    void reader.decodeFromConstraints(constraints, video, (result) => {
       if (result && !stopped && !signal.aborted) onCode(result.getText());
     }).catch(() => undefined);
   }
@@ -324,7 +351,9 @@ type Stage = 'scan' | 'progress' | 'form';
 export async function openBarcodeScanModal(): Promise<void> {
   if (readOnly()) return;
   primeAudio();
-  const template = await loadScanTemplate();
+  const settings = await loadScanSettings();
+  const template = settings.template;
+  let facing: ScanFacing = settings.facing;
 
   let stage: Stage = 'scan';
   let session: ScanSession | null = null;
@@ -346,6 +375,7 @@ export async function openBarcodeScanModal(): Promise<void> {
   let cameraBox: HTMLElement | null = null;
   let fallbackBox: HTMLElement | null = null;
   let torchBtn: HTMLButtonElement | null = null;
+  let flipBtn: HTMLButtonElement | null = null;
 
   function setStage(next: Stage): void {
     stage = next;
@@ -380,6 +410,7 @@ export async function openBarcodeScanModal(): Promise<void> {
 
   function showFallback(message: string): void {
     if (cameraBox) cameraBox.hidden = true;
+    if (flipBtn) flipBtn.hidden = true;
     if (torchBtn) torchBtn.hidden = true;
     if (!fallbackBox) return;
     fallbackBox.hidden = false;
@@ -402,11 +433,40 @@ export async function openBarcodeScanModal(): Promise<void> {
     foundCode = code;
     beep();
     session?.stop();
+    session = null;
     setStage('progress');
     foundProduct = await lookupProduct(code);
     if (!formStage || !dialogOpen) return; // der Dialog ist schon zu
     fillForm();
     setStage('form');
+  }
+
+  /**
+   * Der Flip-Knopf am Kasten: der Stream mit der anderen Ausrichtung neu.
+   * Gespeichert per PUT - nur der Admin darf schreiben (requireAdmin), ein
+   * Member flippt fuer die laufende Sitzung und der PUT stillschweigend
+   * verpufft am Gate. Der Flip ist nie der Fehlerfall: faellt der neue Stream
+   * aus, bleibt die manuelle Eingabe.
+   */
+  async function flipCamera(): Promise<void> {
+    if (!videoEl || stage !== 'scan') return;
+    facing = facing === 'environment' ? 'user' : 'environment';
+    const flipSignal = new AbortController();
+    session?.stop();
+    session = null;
+    try {
+      const scanned = await startScan(videoEl, (code) => void handleCode(code), flipSignal.signal, facing);
+      if (!dialogOpen) { scanned.stop(); return; } // der Dialog ist schon zu
+      session = scanned;
+      if (scanned.hasTorch && torchBtn) torchBtn.hidden = false;
+      else if (torchBtn) torchBtn.hidden = true;
+    } catch {
+      showFallback(t('extensions.pantry-scan.cameraError'));
+    }
+    if (flipBtn) flipBtn.setAttribute('aria-pressed', facing === 'user' ? 'true' : 'false');
+    // Optimistisch: die neue Ausrichtung gilt ab hier auch lokal; der PUT
+    // haelt sie fest, wo der Nutzer Admin ist.
+    void api.put('/pantry/scan-settings', { facing }).catch(() => undefined);
   }
 
   function fillForm(): void {
@@ -490,6 +550,10 @@ export async function openBarcodeScanModal(): Promise<void> {
             <div class="barcode-scan__camera" id="pantry-scan-camera">
               <video class="barcode-scan__video" playsinline muted autoplay></video>
               <div class="barcode-scan__frame" aria-hidden="true"></div>
+              <button type="button" class="barcode-scan__flip btn btn--icon" id="pantry-scan-flip"
+                      aria-label="${t('extensions.pantry-scan.flipCamera')}" title="${t('extensions.pantry-scan.flipCamera')}" hidden>
+                <i data-lucide="switch-camera" aria-hidden="true"></i>
+              </button>
               <button type="button" class="barcode-scan__torch btn btn--icon" id="pantry-scan-torch"
                       aria-label="${t('extensions.pantry-scan.torch')}" title="${t('extensions.pantry-scan.torch')}" hidden>
                 <i data-lucide="flashlight" aria-hidden="true"></i>
@@ -557,6 +621,7 @@ export async function openBarcodeScanModal(): Promise<void> {
       cameraBox = body.querySelector<HTMLElement>('#pantry-scan-camera');
       fallbackBox = body.querySelector<HTMLElement>('#pantry-scan-fallback');
       torchBtn = body.querySelector<HTMLButtonElement>('#pantry-scan-torch');
+      flipBtn = body.querySelector<HTMLButtonElement>('#pantry-scan-flip');
 
       setStage('scan');
 
@@ -584,7 +649,7 @@ export async function openBarcodeScanModal(): Promise<void> {
 
       // Die Kamera laeuft, sobald der Koloer im Dokument steht.
       if (videoEl) {
-        void startScan(videoEl, (code) => void handleCode(code), lifecycle.signal).then((scanned) => {
+        void startScan(videoEl, (code) => void handleCode(code), lifecycle.signal, facing).then((scanned) => {
           session = scanned;
           if (scanned.hasTorch && torchBtn && stage === 'scan') {
             torchBtn.hidden = false;
@@ -596,6 +661,12 @@ export async function openBarcodeScanModal(): Promise<void> {
               if (icon) icon.replaceWith(Object.assign(document.createElement('i'), { dataset: { lucide: on ? 'flashlight-off' : 'flashlight' } }));
               if (window.lucide) window.lucide.createIcons({ el: torchBtn! });
             });
+          }
+          // Der Flip-Knopf: sichtbar, sobald laeuft - er wechselt die
+          // Ausrichtung, nicht die Ausstattung des Tracks.
+          if (flipBtn && stage === 'scan') {
+            flipBtn.hidden = false;
+            flipBtn.addEventListener('click', () => void flipCamera());
           }
         }).catch(() => {
           // Keine Kamera (Verweigerung, kein Geraet, beleg): manuelle Eingabe.
