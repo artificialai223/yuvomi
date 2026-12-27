@@ -662,6 +662,12 @@
   text-align: center;
 }
 
+/* Die Escape-Klappe unter dem Hinweis: auch ohne Decoder bleibt der Code
+ * per Hand erreichbar. */
+.barcode-scan__manual {
+  align-self: center;
+}
+
 /* Der Nachschlag zwischen Scan und Formular. */
 .barcode-scan__stage--progress {
   align-items: center;

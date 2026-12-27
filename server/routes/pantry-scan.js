@@ -27,6 +27,7 @@
  *          cannot clobber the template and the sheet (template only) cannot
  *          clobber the facing.
  */
+// @ts-expect-error express 5 ships no type declarations (TS7016); new code type-checks clean
 import express from 'express';
 import * as db from '../db.js';
 import { requireAdmin } from '../middleware/require-admin.js';
@@ -63,6 +64,9 @@ function readTemplate() {
   return template || DEFAULT_TEMPLATE;
 }
 
+/**
+ * @param {string} template
+ */
 function writeTemplate(template) {
   db.get().prepare(`INSERT INTO sync_config (key, value) VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value,
@@ -75,6 +79,9 @@ function readFacing() {
   return SCAN_FACINGS.includes(facing) ? facing : DEFAULT_FACING;
 }
 
+/**
+ * @param {string} facing
+ */
 function writeFacing(facing) {
   db.get().prepare(`INSERT INTO sync_config (key, value) VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value,
@@ -84,13 +91,13 @@ function writeFacing(facing) {
 // validateRequest() (#2810) resolves `router.get('/')` under the mount to the
 // bare path: openApiPath() folds the trailing slash away, so the documented
 // `/api/v1/pantry/scan-settings` is the operation both routes answer.
-router.get('/', validateRequest(), (_req, res) => {
+router.get('/', validateRequest(), (/** @type {unknown} */ _req, /** @type {any} */ res) => {
   res.json({ data: { template: readTemplate(), facing: readFacing() } });
 });
 
 // Behind requireAdmin before validateRequest(), as the screensaver's PUT: a
 // member gets the 403 of the gate, never a 400 that names fields.
-router.put('/', requireAdmin, validateRequest(), (req, res) => {
+router.put('/', requireAdmin, validateRequest(), (/** @type {any} */ req, /** @type {any} */ res) => {
   // PARTIAL: the settings sheet sends the template, the scan modal's flip
   // sends the facing. Each field is written only when the body carries it -
   // a missing `template` must not read as `""` and reset the default over

@@ -19,6 +19,7 @@
  *          a 502; the modal reads any answer that is not `status: 1` as
  *          "fill in by hand", the two shapes it handles the same way.
  */
+// @ts-expect-error express 5 ships no type declarations (TS7016); new code type-checks clean
 import express from 'express';
 import { validateRequest } from '../api/validate-request.ts';
 
@@ -31,7 +32,7 @@ const OFF_FIELDS = 'code,product_name,generic_name,brands,quantity,best_before_d
 
 const UPSTREAM_TIMEOUT_MS = 8000;
 
-router.get('/:code', validateRequest(), async (req, res) => {
+router.get('/:code', validateRequest(), async (/** @type {any} */ req, /** @type {any} */ res) => {
   // 6 to 14 digits (EAN-8/13, UPC-A): the pattern of the schema of the
   // operation (#2810), checked before this handler runs - nothing else
   // reaches the upstream URL.

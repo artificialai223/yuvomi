@@ -7,6 +7,8 @@
   "lookup": "Look up",
   "scanHint": "Hold the barcode in front of the camera — the scan starts on its own.",
   "cameraError": "Camera unavailable. Enter the code manually:",
+  "manualEntry": "Enter code manually",
+  "manualFallback": "Not decoding? Enter the code manually:",
   "lookupProgress": "Looking up product…",
   "notFound": "Product not found — enter the details manually.",
   "moduleTitle": "Add from Barcode",

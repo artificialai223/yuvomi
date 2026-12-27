@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.1] - 2026-12-28
+
+### Added
+- **"Enter code manually" in the scan dialog**. A button under the camera hint opens the
+  manual-entry field at any time - even while the camera runs - so a product whose barcode
+  the camera cannot read can still be looked up by hand.
+
+### Fixed
+- **Pantry barcode scan decodes in every browser**. A native decoder that never finds
+  anything no longer blocks the scan: after about three seconds of empty frames the bundled
+  fallback decoder takes over and keeps scanning. This is what stopped the iPad from
+  recognising barcodes although the camera ran and the code sat in the frame.
+
 ## [2.105.0] - 2026-12-28
 
 ### Added

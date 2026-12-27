@@ -4,14 +4,17 @@
  *        Nachschlag im Open Food Facts, Vorbelegung uebers Namens-Templat und
  *        Anlegen im Vorrat. Der Dialog ist abgestuft - Scan, Nachschlag,
  *        Bestaetigungsformular - in EINEM openModal, drei Stufen.
- * Abhaengigkeiten: /api.js, /i18n.js, @zxing/library (nur wenn die native
- *        BarcodeDetector fehlt - dynamischer Import, eigener Chunk)
+ * Abhaengigkeiten: /api.js, /i18n.js, @zxing/library (dynamischer Import,
+ *        eigener Chunk - Safety net, wenn der native Detector nie feuert)
  *
  * Part of the pantry page; the entry and the order of the layers: pantry/index.ts.
  *
  * DECODER: erst der native BarcodeDetector (Android Chrome, Safari 17+), dann
- * der gebuendelte zxing-Fallback fuer 1D-Codes. Beide laufen mit ~250ms Takt;
- * ein 5s Duplicate-Guard verhindert, dass derselbe Code nach dem Zuruecklegen
+ * der gebuendelte zxing-Fallback fuer 1D-Codes - auf demselben Stream, den
+ * die Kamera haelt. Fehlt der native Detector, laeuft zxing von Anfang an;
+ * feuert er nie (WebKit-Detektoren dekodieren 1D sporadisch bis nie),
+ * uebernimmt er nach ~3s leeren Frames. Beide laufen mit ~250ms Takt; ein
+ * 5s Duplicate-Guard verhindert, dass derselbe Code nach dem Zuruecklegen
  * sofort erneut ausloest.
  *
  * KAMERA: geoeffnet wird mit der im sync_config gespeicherten Ausrichtung
@@ -252,6 +255,10 @@ function beep(): void {
 
 const DECODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'itf', 'code_39'];
 
+/** Leere native Frames (~3s bei 250ms Takt), bis zxing das Uebernehmen
+ *  uebernimmt - Safety net fuer Detector, die 1D-Codes nie finden. */
+const NATIVE_EMPTY_LIMIT = 12;
+
 /** Die Constraints fuer eine Ausrichtung - nur das facingMode wechselt. */
 function cameraConstraints(facing: ScanFacing): MediaTrackConstraints {
   return {
@@ -288,15 +295,19 @@ async function startScan(
   video.muted = true;
   await video.play().catch(() => undefined);
 
+  // lib.dom kennt torch weder im Capabilities- noch im Constraint-Set: die
+  // Auslesen laufen ueber Casts an der Aufrufstelle, nicht ueber die
+  // Schnittmenge am Track (ueberschlagert die Signatur nur).
   const track = stream.getVideoTracks()[0] as MediaStreamTrack & {
-    getCapabilities?: () => MediaTrackCapabilities & { torch?: boolean };
+    getCapabilities?: () => MediaTrackCapabilities;
     applyConstraints?: (c: MediaTrackConstraints) => Promise<void>;
   };
-  const hasTorch = Boolean(track.getCapabilities?.()?.torch);
+  const hasTorch = Boolean((track.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined)?.torch);
 
   let stopped = false;
   let detectorTimer: ReturnType<typeof setTimeout> | undefined;
   let zxingReset: (() => void) | null = null;
+  let zxingStarted = false;
 
   const stop = () => {
     if (stopped) return;
@@ -311,32 +322,57 @@ async function startScan(
   const setTorch = (on: boolean) => {
     if (!hasTorch || stopped) return;
     torchOn = on;
-    void track.applyConstraints?.({ advanced: [{ torch: on }] } as MediaTrackConstraints).catch(() => { torchOn = !on; });
+    const torchConstraint: { advanced: Array<MediaTrackConstraintSet & { torch?: boolean }> } = { advanced: [{ torch: on }] };
+    void track.applyConstraints?.(torchConstraint as MediaTrackConstraints).catch(() => { torchOn = !on; });
   };
 
   signal.addEventListener('abort', stop, { once: true });
 
+  // Der Fallback-Decoder: zxing 1D auf dem Stream, den wir schon halten
+  // (decodeFromStream - kein zweites getUserMedia). Der dynamische Import
+  // haelt das Paket aus dem Haupt-Chunk (vendor-policy zaehlt den
+  // Modulgraphen, nicht dependencies).
+  const runZxing = async (): Promise<void> => {
+    if (zxingStarted || stopped || signal.aborted) return;
+    zxingStarted = true;
+    const { BrowserMultiFormatReader } = await import('@zxing/library');
+    if (stopped || signal.aborted) return;
+    const reader = new BrowserMultiFormatReader(undefined, 250);
+    zxingReset = () => reader.reset();
+    void reader.decodeFromStream(stream, video, (result) => {
+      if (result && !stopped && !signal.aborted) onCode(result.getText());
+    }).catch(() => undefined);
+  };
+
   if (typeof BarcodeDetector !== 'undefined') {
+    // Safety net: WebKit (Safari 17+) hat einen BarcodeDetector, dekodiert
+    // 1D-Codes aber sporadisch bis nie - ein Detector, der nie feuert, ist
+    // nicht von "noch nicht ausgerichtet" zu unterscheiden. Nach
+    // NATIVE_EMPTY_LIMIT leeren Frames uebernimmt zxing fuer den Rest der
+    // Session; ein frueher Wechsel ist harmlos, er dekodiert EAN-13 ohnehin.
     const detector = new BarcodeDetector({ formats: DECODE_FORMATS });
+    let emptyFrames = 0;
     const tick = async () => {
-      if (stopped || signal.aborted) return;
+      if (stopped || signal.aborted || zxingStarted) return;
       try {
         const codes = await detector.detect(video);
-        if (codes.length > 0) onCode(codes[0].rawValue);
+        if (codes.length > 0) {
+          onCode(codes[0].rawValue);
+        } else {
+          emptyFrames += 1;
+          if (emptyFrames >= NATIVE_EMPTY_LIMIT) {
+            void runZxing().catch(() => undefined);
+            return;
+          }
+        }
       } catch { /* ein leerer Frame ist kein Fehler */ }
       if (!stopped && !signal.aborted) detectorTimer = setTimeout(tick, 250);
     };
     void tick();
   } else {
-    // Der Fallback: zxing 1D. Der dynamische Import haelt das Paket aus dem
-    // Haupt-Chunk (vendor-policy zaehlt den Modulgraphen, nicht dependencies).
-    const { BrowserMultiFormatReader } = await import('@zxing/library');
-    if (stopped || signal.aborted) return { stop, setTorch, hasTorch };
-    const reader = new BrowserMultiFormatReader(undefined, 250);
-    zxingReset = () => reader.reset();
-    void reader.decodeFromConstraints(constraints, video, (result) => {
-      if (result && !stopped && !signal.aborted) onCode(result.getText());
-    }).catch(() => undefined);
+    // Kein nativer Detector: zxing direkt. Eine Ablehnung propagiert in den
+    // mount-Aufruf - dort zeigt showFallback die manuelle Eingabe.
+    await runZxing();
   }
 
   return { stop, setTorch, hasTorch };
@@ -572,6 +608,9 @@ export async function openBarcodeScanModal(): Promise<void> {
               </button>
             </div>
             <p class="barcode-scan__hint form-hint">${t('extensions.pantry-scan.scanHint')}</p>
+            <button type="button" class="btn btn--secondary barcode-scan__manual" id="pantry-scan-manual-entry">
+              <i data-lucide="keyboard" class="icon-sm" aria-hidden="true"></i>${t('extensions.pantry-scan.manualEntry')}
+            </button>
           </div>
           <div class="barcode-scan__stage barcode-scan__stage--progress" data-scan-stage="progress" hidden>
             <span class="barcode-scan__spinner" aria-hidden="true"></span>
@@ -636,6 +675,12 @@ export async function openBarcodeScanModal(): Promise<void> {
           const input = body.querySelector<HTMLInputElement>('#pantry-scan-code');
           void handleCode(input?.value || '');
         }
+      });
+
+      // Escape-Klappe: auch mit laufender Kamera kann der Decoder nie
+      // feuern - die manuelle Eingabe ist derselbe Weg wie der Scan.
+      body.querySelector('#pantry-scan-manual-entry')?.addEventListener('click', () => {
+        showFallback(t('extensions.pantry-scan.manualFallback'));
       });
 
       // Der "Hinzufuegen"-Knopf entsteht erst in setStage('form') - der
