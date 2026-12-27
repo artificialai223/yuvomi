@@ -1,8 +1,8 @@
-<!-- version: 2.104.0 -->
-This update adds barcode scanning to the pantry, so it is a fun one to install. A new "Add from Barcode" button in the pantry toolbar opens the camera: point it at a product's barcode and the item is looked up in Open Food Facts. A confirm form pre-fills name, quantity, unit, category and best-before date, and everything stays editable before the item joins the pantry.
+<!-- version: 2.105.0 -->
+This update is a quick follow-up to the barcode scanning, so it is a fast one to install. The "Add from Barcode" button now sits next to the "+ Item" button in the pantry toolbar, and the scan modal shows a camera switch once the camera runs: one tap restarts the scan with the other camera.
 
-The name follows a template that admins can set in the module's settings, with placeholders for brand, item, quantity and category. Scanned products are remembered on the device for 30 days, a code typed by hand works when no camera is available, and the lookup runs on your own server, so the browser never talks to a third party.
+The choice is remembered: an admin's flip carries over to the next scan, and a member's flip works for the session.
 
 There is nothing to prepare for this update, and the database keeps its structure.
 
-Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.104.0
+Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.0

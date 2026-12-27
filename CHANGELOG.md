@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.0] - 2026-12-28
+
+### Added
+- **The pantry scan can flip its camera**. The "Add from Barcode" modal shows a camera
+  switch once the camera runs: one tap restarts the scan with the other camera. The
+  choice is remembered — an admin's flip carries over to the next scan, and a member's
+  flip works for the session.
+
+### Changed
+- **"Add from Barcode" moved next to "+ Item"**. The button now sits directly before the
+  new-item action in the pantry toolbar instead of inside the tools menu.
+
 ## [2.104.0] - 2026-12-27
 
 ### Added
