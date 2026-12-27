@@ -2,6 +2,7 @@
   "title": "Add from Barcode",
   "torch": "Torch",
   "flipCamera": "Switch camera",
+  "diagnostics": "Diagnostics",
   "codeLabel": "Barcode",
   "codePlaceholder": "e.g. 4006381333931",
   "lookup": "Look up",

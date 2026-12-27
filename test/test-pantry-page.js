@@ -685,13 +685,106 @@ test('A code fires only across frames: three sightings confirm it, the focus get
       // the first - so at 400ms the dialog is still on the camera.
       await new Promise((done) => globalThis.setTimeout(done, 400));
       assert.equal(scanStage.hidden, false, 'two sightings of the same code are a guess - still scanning');
-      assert.equal(calls.length, 2, 'the focus ran twice: continuous at start, the nudge on the first sighting');
+      // Two constraint calls so far: the continuous autofocus at the start.
+      // (The merged tune lands ~1.5s in - the code fires long before.)
+      assert.ok(calls.length >= 1, 'the focus ran at least once: continuous at start');
       assert.deepEqual(calls[0], { advanced: [{ focusMode: 'continuous' }] }, 'the stream asks for continuous autofocus');
-      assert.deepEqual(calls[1], { advanced: [{ pointsOfInterest: [{ x: 0.5, y: 0.5 }] }] }, 'the nudge aims at the centre of the frame');
       // The third sighting (~750ms after the first) fires: the session
       // stops, the dialog moves to the lookup, the form follows.
       await new Promise((done) => globalThis.setTimeout(done, 1000));
       assert.equal(scanStage.hidden, true, 'three frames of the same code: it is a barcode');
+      const nudge = calls.find((/** @type {any} */ c) => c.advanced && c.advanced[0] && c.advanced[0].pointsOfInterest !== undefined);
+      assert.ok(nudge, 'the nudge landed on the first sighting');
+      assert.deepEqual(nudge.advanced[0], { pointsOfInterest: [{ x: 0.5, y: 0.5 }] }, 'the nudge aims at the centre of the frame');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    restore();
+  }
+});
+
+test('The camera is tuned once the stream runs: one merged call asks for everything the track supports', async () => {
+  // The tune (v2.105.6): the constraints only stick once the track runs
+  // (html5-qrcode #820), so ~1.5s after the stream starts ONE merged call
+  // asks for what the capabilities name - continuous focus, a zoom within
+  // 2x, the focus distance, the frame rate, the native resolution.
+  /** @type {any[]} */
+  const calls = [];
+  const restore = await fakeScanCamera({
+    focusMode: ['continuous', 'auto'],
+    zoom: { min: 1, max: 4 },
+    focusDistance: { min: 1, max: 10 },
+    frameRate: 30,
+    width: 1920,
+    height: 1080,
+  }, calls);
+  const g = /** @type {any} */ (globalThis);
+  const { NotFoundException } = await import('@zxing/library');
+  g.__zxingDecode = () => { throw new NotFoundException('no barcode'); };
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      // The tune lands ~1.5s after the stream starts; at 2s it has.
+      await new Promise((done) => globalThis.setTimeout(done, 2000));
+      const tune = calls.find((/** @type {any} */ c) => c.advanced && c.advanced[0] && c.advanced[0].zoom !== undefined);
+      assert.ok(tune, 'the tune landed: a merged call carrying the zoom');
+      assert.deepEqual(tune.advanced[0], {
+        focusMode: 'continuous',
+        zoom: 2,
+        focusDistance: 1,
+      }, 'focus, zoom (clamped at 2) and focus distance in one advanced set');
+      assert.equal(tune.frameRate.ideal, 30, 'the frame rate comes from the capabilities');
+      assert.equal(tune.width.ideal, 1920, 'the native resolution goes out too');
+      assert.equal(tune.height.ideal, 1080, 'and with it');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    restore();
+  }
+});
+
+test('A hand-held barcode: the sightings come from anywhere in the frame and still confirm', async () => {
+  // The position-agnostic confirmation (v2.105.6): the object cannot hold
+  // still - the code sits left, centre, right, the frames in between are
+  // empty. The sightings are matched by code alone, never by position, and
+  // the 6s window outlasts the wobble: three sightings confirm even with
+  // gaps between them.
+  /** @type {any[]} */
+  const calls = [];
+  const restore = await fakeScanCamera({}, calls);
+  const { NotFoundException } = await import('@zxing/library');
+  const g = /** @type {any} */ (globalThis);
+  let n = 0;
+  /** @type {number[]} */
+  const seen = [];
+  g.__zxingDecode = () => {
+    n += 1;
+    if (n === 1 || n === 4 || n === 7) {
+      seen.push(n);
+      return { getText: () => '4271433322032' };
+    }
+    throw new NotFoundException('no barcode in the frame');
+  };
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      // The three sightings land on the 1st, 4th and 7th frame (~250ms
+      // apart): the third fires at ~750ms, all inside the 6s window. The
+      // wait is generous - the harness tick can stretch under load.
+      await new Promise((done) => globalThis.setTimeout(done, 2000));
+      const scanStage = /** @type {any} */ (panel.querySelector('[data-scan-stage="scan"]'));
+      const progressStage = /** @type {any} */ (panel.querySelector('[data-scan-stage="progress"]'));
+      const formStage = /** @type {any} */ (panel.querySelector('[data-scan-stage="form"]'));
+      const offScan = scanStage.hidden && (progressStage.hidden || formStage.hidden);
+      assert.ok(seen.includes(1) && seen.includes(4) && seen.includes(7), `the three sightings landed (saw ${seen.join(',')} of 1,4,7) - the gaps were real frames`);
+      assert.ok(offScan, `the code confirmed across the gaps - the dialog left the camera (frames: ${n})`);
+      assert.deepEqual(calls, [], 'a camera without the extended constraints stays untouched');
     });
   } finally {
     delete g.__zxingDecode;

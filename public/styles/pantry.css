@@ -606,6 +606,47 @@
   pointer-events: none;
 }
 
+/* Der Diagnose-Knopf: links von der Taschenlampe, gleiche 44pt-Groesse;
+ * sichtbar, sobald der Stream laeuft - das Kiosk-Console. */
+.barcode-scan__diag {
+  position: absolute;
+  right: 114px;
+  bottom: 10px;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+
+/* Das Diagnose-Panel unter der Kamera: der Frame so, wie zxing ihn zeichnet,
+ * die Track-Einstellungen und die Tick-Zaehler. Der Canvas spiegelt das
+ * Video - nie der Decode-Pfad. */
+.barcode-scan__diag-canvas {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  margin-top: 10px;
+  border-radius: var(--radius-lg, 12px);
+  background: #101010;
+}
+
+.barcode-scan__diag-stats,
+.barcode-scan__diag-settings {
+  margin: 4px 0 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 /* Die Taschenlampe: nur ein Knopf, wenn der Track sie kann (iOS Safari
  * kennt die torch-Constraint nicht - barcode-scan.ts blendet den Knopf
  * danach). 44pt: das ist ein Finger, kein Mauszeiger. */

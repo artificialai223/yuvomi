@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.6] - 2026-12-28
+
+### Fixed
+- **The wall camera decodes at arm's length**. The stream opened at 720p and
+  left the extended camera constraints out of it: soft close-range bars need
+  pixels, and WebKit only applies the extended constraints once the stream is
+  running, so the constraints asked for at stream start never stuck. The scan
+  now opens at 1080p and, a second and a half after the stream starts, sends
+  one merged constraint call asking for everything the camera supports -
+  continuous focus, up to 2x zoom, the focus distance, the frame rate, the
+  native resolution. Best-effort: a camera without the extended constraints
+  keeps its focus.
+- **The decoder follows the stream's resolution**. When the camera settled on
+  a different resolution mid-scan, zxing's frame canvas kept the size of the
+  first frame and decoded a stale image; the reader is now rebuilt whenever
+  the video dimensions change.
+- **A hand-held barcode confirms across the wobble**. The object cannot hold
+  still against a wall camera, and a candidate that stopped appearing was
+  forgotten after two seconds - quicker than the wobble. The window grew to
+  six seconds: sightings are matched by code alone, wherever in the frame they
+  come from, and three of them confirm even with gaps between them.
+
+### Added
+- **A diagnostics panel for the field**. An icon button on the camera view,
+  left of the torch, opens a live mirror of the frame the decoder actually
+  draws, the settings the camera track reports, and the decode counters -
+  ticks, frames, findings, last code. A kiosk-safe console for the wall
+  tablet, which has no address-bar flags and no developer console.
+
 ## [2.105.5] - 2026-12-28
 
 ### Fixed

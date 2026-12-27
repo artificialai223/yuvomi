@@ -18,15 +18,26 @@
  * cannot start reports via onDecoderDown - the dialog then shows the
  * manual entry. A code fires only after it appeared in three frames: a
  * single frame's reading is a guess (glare, a reflection, a half-seen
- * stripe), the same code across frames is a barcode, and a code that
- * stops appearing is forgotten. A 5s duplicate guard keeps the same code
- * from firing again right after being put down.
+ * stripe), the same code across frames is a barcode. The frame is the
+ * whole picture - the code may sit anywhere in it, move between frames
+ * and come and go with the light: sightings are matched by code alone,
+ * never by position, and a code that stops appearing is forgotten after
+ * 6s, so a hand that cannot hold still still confirms. A 5s duplicate
+ * guard keeps the same code from firing again right after being put down.
  *
- * FOCUS: the stream asks the camera for continuous autofocus, and a first
- * sighting points the focus at the centre of the frame - field reports:
- * the wall camera hunted focus at arm's length, the phone refocused on
- * the background while the barcode sat centre-frame. Both are
- * best-effort: a camera without the extended constraints keeps its focus.
+ * FOCUS: the wall iPad's base camera could not find the focus at 30cm and
+ * decoded the soft bars to nothing - and the constraints only stick once
+ * the stream runs (html5-qrcode's issue #820 and the iOS threads behind it
+ * agree). Once the first real frame has arrived, the track is asked in ONE
+ * call for whatever it supports: continuous autofocus, a zoom within 2x,
+ * the focus distance, the frame rate, the native resolution - all
+ * best-effort, a camera without the extended constraints keeps its
+ * defaults. A first sighting additionally points the focus at the centre
+ * of the frame.
+ *
+ * DIAGNOSTICS: the button on the camera box opens the field panel - the
+ * frame drawn the way zxing draws it, the track's settings and the tick
+ * counters. A kiosk cannot open a console; the panel is the console.
  *
  * CAMERA: opens with the facing stored for the account
  * (`pantry_scan_facing:user:<id>`, default `environment` = the back camera).
@@ -288,28 +299,48 @@ const SCAN_TICK_MS = 250;
  *  declared down - a camera that never delivers must not scan in silence. */
 const FRAME_GIVE_UP = 12;
 
-/** Frames the same code must appear in before it fireS (~0.75s of holding
+/** Frames the same code must appear in before it fires (~0.75s of holding
  *  the barcode): one frame's reading is a guess - glare, a reflection, a
  *  half-seen stripe - the same code across frames is a barcode. */
 const CONFIRM_HITS = 3;
 
 /** A code that stops appearing is forgotten after this long, so one stale
- *  sighting cannot ride along into the next scan. */
-const CANDIDATE_EXPIRY_MS = 2000;
+ *  sighting cannot ride along into the next scan. Six seconds, not two:
+ *  the object is hand-held and cannot sit still - it wobbles out of the
+ *  frame between sightings, and the window must outlast the wobble. */
+const CANDIDATE_EXPIRY_MS = 6000;
 
-/** The constraints for one facing - only the facingMode changes. */
+/** The constraints for one facing - only the facingMode changes. The
+ *  resolution is the highest ideal the base iPad's camera can serve:
+ *  the wall report decoded nothing at 720p while the phone managed -
+ *  soft, close-range bars need every pixel there is (#820's recipe). */
 function cameraConstraints(facing: ScanFacing): MediaTrackConstraints {
   return {
     facingMode: { ideal: facing },
-    width: { ideal: 1280 },
-    height: { ideal: 720 },
+    width: { ideal: 1920 },
+    height: { ideal: 1080 },
   };
 }
 
-interface ScanSession {
+/** How long after the first real frame the camera is tuned: WebKit applies
+ *  the extended constraints once the stream runs, not when they are asked
+ *  for, and asking before that is asking the defaults (html5-qrcode #820). */
+const TUNE_DELAY_MS = 1500;
+
+/** Diagnostics state the tick counts feed, read by the field panel. */
+export interface ScanDiagnostics {
+  ticks: number;
+  frames: number;
+  findings: number;
+  lastCode: string;
+}
+
+export interface ScanSession {
   stop: () => void;
   setTorch: (on: boolean) => void;
   hasTorch: boolean;
+  readonly track: MediaStreamTrack;
+  readonly diagnostics: ScanDiagnostics;
 }
 
 /**
@@ -345,6 +376,42 @@ async function startScan(
 
   let stopped = false;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
+  let tuneTimer: ReturnType<typeof setTimeout> | undefined;
+  const diagnostics: ScanDiagnostics = { ticks: 0, frames: 0, findings: 0, lastCode: '' };
+
+  // The extended constraints - the camera's whole toolkit - go out in ONE
+  // merged call, but only once the stream has run for a moment: WebKit
+  // applies them once the track is live, and asking before that is asking
+  // the defaults (html5-qrcode's issue #820 and the iOS threads behind it).
+  // What goes out depends on what the track says it supports, so a camera
+  // without the extended constraints keeps its defaults.
+  const tuneTrack = (): void => {
+    if (stopped) return;
+    const caps = (track.getCapabilities?.() ?? {}) as MediaTrackCapabilities & {
+      focusMode?: string[];
+      zoom?: { min: number; max: number };
+      focusDistance?: { min: number; max: number };
+      frameRate?: number;
+      width?: number;
+      height?: number;
+    };
+    const set: MediaTrackConstraintSet = {};
+    const advanced: MediaTrackConstraintSet & { focusMode?: string; focusDistance?: number; zoom?: number } = {};
+    if (caps.focusMode?.includes('continuous') === true) advanced.focusMode = 'continuous';
+    if (typeof caps.zoom?.max === 'number' && caps.zoom.max > 1) advanced.zoom = Math.min(2, caps.zoom.max);
+    if (typeof caps.focusDistance?.min === 'number' && caps.focusDistance.max >= caps.focusDistance.min) advanced.focusDistance = caps.focusDistance.min;
+    if (typeof caps.frameRate === 'number') set.frameRate = { ideal: caps.frameRate };
+    // The resolution: the track's own native size when it declares one,
+    // otherwise the 1080p ideal the constraints already asked for.
+    if (typeof caps.width === 'number' && caps.width > 0) set.width = { ideal: caps.width };
+    if (typeof caps.height === 'number' && caps.height > 0) set.height = { ideal: caps.height };
+    if (advanced.focusMode === undefined && advanced.zoom === undefined && advanced.focusDistance === undefined
+      && set.frameRate === undefined && set.width === undefined && set.height === undefined) {
+      return; // the track says nothing: the defaults already stand
+    }
+    void track.applyConstraints?.({ ...set, ...(Object.keys(advanced).length > 0 ? { advanced: [advanced] } : {}) } as MediaTrackConstraints)
+      .catch(() => undefined);
+  };
 
   // lib.dom knows focusMode and pointsOfInterest neither - the same cast
   // pattern as torch. Continuous focus from the first frame, and the nudge
@@ -369,6 +436,7 @@ async function startScan(
     if (stopped) return;
     stopped = true;
     if (scanTimer) clearTimeout(scanTimer);
+    if (tuneTimer) clearTimeout(tuneTimer);
     stream.getTracks().forEach((item) => item.stop());
     video.srcObject = null;
   };
@@ -400,7 +468,9 @@ async function startScan(
       return;
     }
     if (stopped || signal.aborted) return;
-    const reader = new zxing.BrowserMultiFormatReader();
+    let reader = new zxing.BrowserMultiFormatReader();
+    let readerWidth = video.videoWidth;
+    let readerHeight = video.videoHeight;
     let blankFrames = 0;
     let reportedDown = false;
     const noteBlankFrame = (): void => {
@@ -414,7 +484,11 @@ async function startScan(
     // reflection, a half-seen stripe - and the guess is what filled the
     // blank-form lookups. The same code across CONFIRM_HITS frames is a
     // barcode and fires; a code that stops appearing expires, so a stale
-    // one-off sighting cannot ride along into the next scan.
+    // one-off sighting cannot ride along into the next scan. Sightings are
+    // matched by code alone: the frame is the whole picture, so the code
+    // may sit anywhere in it and move between frames - the object is
+    // hand-held and cannot sit still, and the expiry window outlasts the
+    // wobble.
     const candidates = new Map<string, { hits: number; lastSeen: number }>();
     const noteSighting = (code: string): void => {
       const now = Date.now();
@@ -434,15 +508,31 @@ async function startScan(
     const tick = (): void => {
       if (stopped || signal.aborted) return;
       scanTimer = setTimeout(tick, SCAN_TICK_MS);
+      diagnostics.ticks += 1;
       // readyState >= 2 (HAVE_CURRENT_DATA) and both dimensions are the two
       // conditions for a real frame - everything before that draws nothing.
       if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
         noteBlankFrame();
         return;
       }
+      // The dimensions the reader was built for: a constraint that lands
+      // late (the tune's, or the camera's own switch) changes them under a
+      // canvas zxing created once at the first frame's size - a stale canvas
+      // decodes the wrong rectangle forever. A rebuild is cheap; a wrong
+      // frame is not.
+      if (video.videoWidth !== readerWidth || video.videoHeight !== readerHeight) {
+        readerWidth = video.videoWidth;
+        readerHeight = video.videoHeight;
+        reader = new zxing.BrowserMultiFormatReader();
+      }
+      diagnostics.frames += 1;
       try {
         const code = reader.decode(video)?.getText();
-        if (code) noteSighting(code);
+        if (code) {
+          diagnostics.findings += 1;
+          diagnostics.lastCode = code;
+          noteSighting(code);
+        }
       } catch (error) {
         // NotFoundException is the everyday case: this frame has no barcode.
         // Anything else (a frame the reader rejects, a dead canvas) counts
@@ -450,11 +540,14 @@ async function startScan(
         if (!(error instanceof zxing.NotFoundException)) noteBlankFrame();
       }
     };
+    // The tune goes out once the stream has run for a moment (#820): the
+    // first real frame is the signal the track is live.
+    tuneTimer = setTimeout(tuneTrack, TUNE_DELAY_MS);
     tick();
   };
   void startDecoder();
 
-  return { stop, setTorch, hasTorch };
+  return { stop, setTorch, hasTorch, track, diagnostics };
 }
 
 // --------------------------------------------------------
@@ -491,6 +584,7 @@ export async function openBarcodeScanModal(): Promise<void> {
   let fallbackBox: HTMLElement | null = null;
   let torchBtn: HTMLButtonElement | null = null;
   let flipBtn: HTMLButtonElement | null = null;
+  let diagBtn: HTMLButtonElement | null = null;
 
   function setStage(next: Stage): void {
     stage = next;
@@ -527,6 +621,7 @@ export async function openBarcodeScanModal(): Promise<void> {
     if (cameraBox) cameraBox.hidden = true;
     if (flipBtn) flipBtn.hidden = true;
     if (torchBtn) torchBtn.hidden = true;
+    if (diagBtn) diagBtn.hidden = true;
     if (!fallbackBox) return;
     fallbackBox.hidden = false;
     const text = fallbackBox.querySelector('.barcode-scan__fallback-text');
@@ -614,6 +709,58 @@ export async function openBarcodeScanModal(): Promise<void> {
     if (hint) hint.hidden = Boolean(product);
   }
 
+  // --- The field panel: a kiosk cannot open a console -------------------------
+  // The button on the camera box opens this panel: the frame drawn the way
+  // zxing draws it (a canvas copy of the video), the track's live settings
+  // and the tick counters. The frame is a mirror, never the decode path -
+  // the decoder keeps drawing into its own canvas - so a dark or frozen
+  // panel says the pixels never arrived, a sharp one says they did and the
+  // bars are simply soft.
+  const DIAG_REFRESH_MS = 250;
+  let diagOpen = false;
+  let diagTimer: ReturnType<typeof setTimeout> | undefined;
+  let diagCanvas: HTMLCanvasElement | null = null;
+  let diagStats: HTMLElement | null = null;
+  let diagSettings: HTMLElement | null = null;
+
+  function drawDiagnostics(): void {
+    if (!diagOpen || !diagCanvas || !videoEl) return;
+    const w = videoEl.videoWidth;
+    const h = videoEl.videoHeight;
+    if (w && h) {
+      if (diagCanvas.width !== w) diagCanvas.width = w;
+      if (diagCanvas.height !== h) diagCanvas.height = h;
+      diagCanvas.getContext('2d')?.drawImage(videoEl, 0, 0, w, h);
+    }
+    if (diagStats) diagStats.textContent = `ticks ${session?.diagnostics.ticks ?? 0} | frames ${session?.diagnostics.frames ?? 0} | findings ${session?.diagnostics.findings ?? 0}${session?.diagnostics.lastCode ? ` | last ${session.diagnostics.lastCode}` : ''}`;
+    if (diagSettings) {
+      const caps = (session?.track.getCapabilities?.() ?? {}) as MediaTrackCapabilities & { focusMode?: string[] };
+      const s = session?.track.getSettings?.() as (MediaTrackSettings & { focusMode?: string }) | undefined;
+      diagSettings.textContent = [
+        `${s?.width ?? '?'}x${s?.height ?? '?'}`,
+        `${Math.round(s?.frameRate ?? 0)}fps`,
+        `focus ${s?.focusMode ?? '?'}`,
+        caps.focusMode?.includes('continuous') ? 'continuous available' : 'no continuous',
+      ].join(' | ');
+    }
+  }
+
+  function refreshDiagnostics(): void {
+    if (!diagOpen) return;
+    drawDiagnostics();
+    diagTimer = setTimeout(refreshDiagnostics, DIAG_REFRESH_MS);
+  }
+
+  function toggleDiagnostics(): void {
+    primeAudio(); // a tap on the button is a gesture - take the context with it
+    diagOpen = !diagOpen;
+    if (diagCanvas) diagCanvas.hidden = !diagOpen;
+    if (diagStats) diagStats.hidden = !diagOpen;
+    if (diagSettings) diagSettings.hidden = !diagOpen;
+    if (diagTimer) { clearTimeout(diagTimer); diagTimer = undefined; }
+    if (diagOpen) refreshDiagnostics();
+  }
+
   async function saveScan(panel: HTMLElement): Promise<void> {
     const saveBtn = panel.querySelector<HTMLButtonElement>('#pantry-scan-save');
     const nameInput = panel.querySelector<HTMLInputElement>('#pantry-name');
@@ -674,7 +821,14 @@ export async function openBarcodeScanModal(): Promise<void> {
                       aria-label="${t('extensions.pantry-scan.torch')}" title="${t('extensions.pantry-scan.torch')}" hidden>
                 <i data-lucide="flashlight" aria-hidden="true"></i>
               </button>
+              <button type="button" class="barcode-scan__diag btn btn--icon" id="pantry-scan-diag"
+                      aria-label="${t('extensions.pantry-scan.diagnostics')}" title="${t('extensions.pantry-scan.diagnostics')}" hidden>
+                <i data-lucide="activity" aria-hidden="true"></i>
+              </button>
             </div>
+            <canvas class="barcode-scan__diag-canvas" id="pantry-scan-diag-canvas" hidden></canvas>
+            <p class="barcode-scan__diag-stats form-hint" id="pantry-scan-diag-stats" hidden></p>
+            <p class="barcode-scan__diag-settings form-hint" id="pantry-scan-diag-settings" hidden></p>
             <div class="barcode-scan__fallback" id="pantry-scan-fallback" hidden>
               <i data-lucide="camera-off" class="icon-lg" aria-hidden="true"></i>
               <p class="barcode-scan__fallback-text form-hint"></p>
@@ -741,6 +895,10 @@ export async function openBarcodeScanModal(): Promise<void> {
       fallbackBox = body.querySelector<HTMLElement>('#pantry-scan-fallback');
       torchBtn = body.querySelector<HTMLButtonElement>('#pantry-scan-torch');
       flipBtn = body.querySelector<HTMLButtonElement>('#pantry-scan-flip');
+      diagBtn = body.querySelector<HTMLButtonElement>('#pantry-scan-diag');
+      diagCanvas = body.querySelector<HTMLCanvasElement>('#pantry-scan-diag-canvas');
+      diagStats = body.querySelector<HTMLElement>('#pantry-scan-diag-stats');
+      diagSettings = body.querySelector<HTMLElement>('#pantry-scan-diag-settings');
 
       setStage('scan');
 
@@ -764,6 +922,10 @@ export async function openBarcodeScanModal(): Promise<void> {
         primeAudio();
         showFallback(t('extensions.pantry-scan.manualFallback'));
       });
+
+      // The field panel: the frame the decoder draws, the track's settings
+      // and the tick counters - a kiosk cannot open a console.
+      diagBtn?.addEventListener('click', () => toggleDiagnostics());
 
       // The "Add" button is only created in setStage('form') - the footer is
       // rebuilt per stage. Delegated once on the durable footerEl here
@@ -795,6 +957,11 @@ export async function openBarcodeScanModal(): Promise<void> {
             flipBtn.hidden = false;
             flipBtn.addEventListener('click', () => void flipCamera());
           }
+          // The field panel: visible once running - the frame, the settings
+          // and the counters, the console the kiosk cannot open.
+          if (diagBtn && stage === 'scan') {
+            diagBtn.hidden = false;
+          }
         }).catch(() => {
           // No camera (denied, none, busy): manual entry.
           showFallback(t('extensions.pantry-scan.cameraError'));
@@ -805,6 +972,7 @@ export async function openBarcodeScanModal(): Promise<void> {
       dialogOpen = false;
       session?.stop();
       session = null;
+      if (diagTimer) { clearTimeout(diagTimer); diagTimer = undefined; }
     },
   });
 }
