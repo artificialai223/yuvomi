@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.2] - 2026-12-28
+
+### Fixed
+- **The scan confirmation beep sounds in every browser**. The scan dialog's audio
+  context could start suspended - when the tap that opened the dialog lost its way
+  to it, as through the dynamically loaded module or a kiosk browser - and the
+  dialog stayed silent for the whole session. The context is now woken on open and
+  re-primed by the dialog's buttons, so the beep rings after every recognised code.
+
 ## [2.105.1] - 2026-12-28
 
 ### Added

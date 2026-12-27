@@ -522,3 +522,63 @@ test('#3842: Rueckgaengig zeigt die Charge wieder, auch wenn die Liste im Fenste
     assert.deepEqual(rowIds(page), ['1'], 'ohne neuen Tastendruck');
   });
 });
+
+test('Der Scan piept: der Audio-Kontext entsteht beim Oeffnen (in der Geste), ein suspended Kontext holt den Ton nach', async () => {
+  /** @type {any[]} */
+  const tones = [];
+  /** @type {any} */
+  let ctx = null;
+  /** @type {any} */
+  class FakeAudioContext {
+    constructor() {
+      this.state = 'suspended';
+      this.currentTime = 0;
+      this.destination = { connect() {} };
+      this.resumeCalls = 0;
+      ctx = this;
+    }
+    resume() {
+      this.resumeCalls += 1;
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    createOscillator() {
+      const osc = { type: '', frequency: { value: 0 }, connect() {}, started: false, start() { osc.started = true; }, stop() {} };
+      tones.push(osc);
+      return osc;
+    }
+    createGain() {
+      return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+    }
+  }
+  const g = /** @type {any} */ (globalThis);
+  const previous = g.AudioContext;
+  g.AudioContext = FakeAudioContext;
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      assert.equal(page.opened.length, 1, 'der Scan-Dialog oeffnet');
+      assert.ok(ctx, 'beim Oeffnen entsteht der Audio-Kontext (in der Geste des Knopfs)');
+      assert.ok(ctx.resumeCalls >= 1, 'ein suspended Kontext wird beim Oeffnen geweckt');
+      const { panel } = page.openDialog();
+      await settle(20); // kein mediaDevices im Harness: startScan faellt in showFallback
+      // Der Kontext haengt sich wieder an (Unterbrechung nach dem Oeffnen):
+      // resume wird async, der Zustand kippt erst im Mikrotask danach.
+      ctx.resumeCalls = 0;
+      ctx.state = 'suspended';
+      ctx.resume = () => {
+        ctx.resumeCalls += 1;
+        return Promise.resolve().then(() => { ctx.state = 'running'; });
+      };
+      /** @type {any} */ (panel.querySelector('#pantry-scan-code')).value = '5449000000996';
+      /** @type {any} */ (panel.querySelector('#pantry-scan-manual-lookup')).click();
+      await settle(20);
+      assert.equal(ctx.resumeCalls, 1, 'der Piep resume-t, solange der Kontext haengt');
+      assert.equal(tones.length, 1, 'der Ton feuert genau einmal');
+      assert.ok(tones[0].started, 'der Oszillator laeuft');
+    });
+  } finally {
+    if (previous === undefined) delete g.AudioContext;
+    else g.AudioContext = previous;
+  }
+});

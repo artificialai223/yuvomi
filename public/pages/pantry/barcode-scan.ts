@@ -220,6 +220,12 @@ function validDateKey(value: string | undefined): string | null {
  * Der Piep beim Treffer. Ein WebAudio-Oszillator statt navigator.vibrate:
  * iOS Safari kannt es nicht, und der Kontext darf erst nach einer Geste
  * laufen - angelegt wird er beim Oeffnen des Dialogs (ein Knopf Tipp).
+ * Verloren die Geste den Weg zum Kontext - das Dynamic-Import des Moduls
+ * oder eine Kiosk-WebView koennen sie kosten -, startet er suspended:
+ * beep() ruft dann resume() und laesst den Ton feuern, sobald der Kontext
+ * laeuft. Die Knopfe im Dialog (Flip, manuelle Eingabe) primen bei jedem
+ * Tipp noch einmal, damit ein spaeter unterbrochener Kontext wieder weg
+ * ist, bevor ein Treffer kommt.
  */
 let audioContext: AudioContext | null = null;
 
@@ -230,22 +236,33 @@ function primeAudio(): void {
   } catch { /* kein Ton, kein Weltuntergang */ }
 }
 
+function playTone(ctx: AudioContext): void {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.value = 1175;
+  gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.16);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + 0.18);
+}
+
 function beep(): void {
   try {
-    if (!audioContext) primeAudio();
+    if (!audioContext) primeAudio(); // fehlt der Kontext ganz: anlegen (Geste her)
     const ctx = audioContext;
-    if (!ctx || ctx.state !== 'running') return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = 1175;
-    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.16);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.18);
+    if (!ctx) return;
+    if (ctx.state === 'running') {
+      playTone(ctx);
+      return;
+    }
+    // Suspended (Kiosk, verlorene Geste): resume und Ton, sobald der Kontext
+    // laeuft. Der allererste Ton koennte so einen Takt spaeter kommen - der
+    // naechste auf jeden Fall, und resume bleibt bis dahin haendig.
+    void ctx.resume().then(() => { if (ctx.state === 'running') playTone(ctx); }).catch(() => undefined);
   } catch { /* still */ }
 }
 
@@ -486,6 +503,7 @@ export async function openBarcodeScanModal(): Promise<void> {
    */
   async function flipCamera(): Promise<void> {
     if (!videoEl || stage !== 'scan') return;
+    primeAudio(); // ein Tipp auf den Flip-Knopf ist eine Geste - Kontext mitnehmen
     facing = facing === 'environment' ? 'user' : 'environment';
     const flipSignal = new AbortController();
     session?.stop();
@@ -678,8 +696,10 @@ export async function openBarcodeScanModal(): Promise<void> {
       });
 
       // Escape-Klappe: auch mit laufender Kamera kann der Decoder nie
-      // feuern - die manuelle Eingabe ist derselbe Weg wie der Scan.
+      // feuern - die manuelle Eingabe ist derselbe Weg wie der Scan. Der
+      // Tipp primen den Audio-Kontext mit: der naechste Treffer piept.
       body.querySelector('#pantry-scan-manual-entry')?.addEventListener('click', () => {
+        primeAudio();
         showFallback(t('extensions.pantry-scan.manualFallback'));
       });
 
