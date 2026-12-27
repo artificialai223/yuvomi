@@ -688,10 +688,13 @@ const STUBS = {
   // NotFoundException (kein Barcode im Frame - der Normalfall, kein Fehler).
   // Ohne Hook wirft jede Frame die NotFoundException, wie der echte Reader
   // auf einem leeren Video. Sync, wie das Original: die Seite ruft decode()
-  // ohne await auf. Ein Stub, der den Specifier nennt wie er im Import steht,
-  // ohne Zwilling - bare specifier trifft stubFor() vor dem Pfad-Fallback.
+  // ohne await auf. DecodeHintType existiert, weil die Seite ihre Hints-Map
+  // daraus baut (TRY_HARDER, v2.105.7) - der Stub-Reader ignoriert hints.
+  // Ein Stub, der den Specifier nennt wie er im Import steht, ohne Zwilling -
+  // bare specifier trifft stubFor() vor dem Pfad-Fallback.
   '@zxing/library': `
     export class NotFoundException extends Error {}
+    export const DecodeHintType = { TRY_HARDER: 3 };
     export class BrowserMultiFormatReader {
       decode() {
         const hook = globalThis.__zxingDecode;

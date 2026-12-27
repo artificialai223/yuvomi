@@ -9,7 +9,7 @@
  *
  * Part of the pantry page; the entry and the order of the layers: pantry/index.ts.
  *
- * DECODER: one engine on every platform - zxing. Every 250ms the current
+ * DECODER: one engine on every platform - zxing. Every 125ms the current
  * video frame goes through zxing's own canvas pipeline to the MultiFormat
  * reader: every 1D and 2D format zxing knows, no platform detector in the
  * way - a native BarcodeDetector is only as good as its platform's 1D
@@ -291,15 +291,20 @@ function beep(): void {
 // Camera
 // --------------------------------------------------------
 
-/** The scan cadence: one frame every 250ms. The decode is synchronous, the
- *  timer queues the next frame behind the previous one. */
-const SCAN_TICK_MS = 250;
+/** The scan cadence: one frame every 125ms. The decode is synchronous, the
+ *  timer queues the next frame behind the previous one. The wall iPad
+ *  streams at 30fps and the object is hand-held: at 250ms the tick sampled
+ *  roughly every eighth frame and a wobble could hide the bars from all of
+ *  them - 125ms doubles the attempts, and the decode-ms counter in the
+ *  field panel says what a tick costs. */
+const SCAN_TICK_MS = 125;
 
-/** Frames in a row without readable pixels (~3s) before the decoder is
- *  declared down - a camera that never delivers must not scan in silence. */
-const FRAME_GIVE_UP = 12;
+/** Frames in a row without readable pixels (~3s at the 125ms tick) before
+ *  the decoder is declared down - a camera that never delivers must not
+ *  scan in silence. */
+const FRAME_GIVE_UP = 24;
 
-/** Frames the same code must appear in before it fires (~0.75s of holding
+/** Frames the same code must appear in before it fires (~0.4s of holding
  *  the barcode): one frame's reading is a guess - glare, a reflection, a
  *  half-seen stripe - the same code across frames is a barcode. */
 const CONFIRM_HITS = 3;
@@ -333,6 +338,10 @@ export interface ScanDiagnostics {
   frames: number;
   findings: number;
   lastCode: string;
+  /** The last decode's wall time - the tick's price tag: TRY_HARDER scans
+   *  every row of the frame, and the number says whether a tick fits the
+   *  cadence or the decoder is the bottleneck. */
+  lastDecodeMs: number;
 }
 
 export interface ScanSession {
@@ -377,7 +386,7 @@ async function startScan(
   let stopped = false;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
   let tuneTimer: ReturnType<typeof setTimeout> | undefined;
-  const diagnostics: ScanDiagnostics = { ticks: 0, frames: 0, findings: 0, lastCode: '' };
+  const diagnostics: ScanDiagnostics = { ticks: 0, frames: 0, findings: 0, lastCode: '', lastDecodeMs: 0 };
 
   // The extended constraints - the camera's whole toolkit - go out in ONE
   // merged call, but only once the stream has run for a moment: WebKit
@@ -468,7 +477,15 @@ async function startScan(
       return;
     }
     if (stopped || signal.aborted) return;
-    let reader = new zxing.BrowserMultiFormatReader();
+    // TRY_HARDER (v2.105.7): the 1D readers then scan EVERY row of the frame
+    // at 1/256 steps instead of 25 rows around the middle, and retry the
+    // frame rotated 90 degrees - a tilted, hand-held label is crossed by far
+    // more scan rows, and a code held sideways still decodes. The field
+    // evidence: 1080p@30fps with readable bars in the mirror, one 6-digit
+    // misread in 46s - the pixels were good, the per-frame sweep was not.
+    const hints: ConstructorParameters<typeof zxing.BrowserMultiFormatReader>[0] =
+      new Map([[zxing.DecodeHintType.TRY_HARDER, true]]);
+    let reader = new zxing.BrowserMultiFormatReader(hints);
     let readerWidth = video.videoWidth;
     let readerHeight = video.videoHeight;
     let blankFrames = 0;
@@ -523,17 +540,22 @@ async function startScan(
       if (video.videoWidth !== readerWidth || video.videoHeight !== readerHeight) {
         readerWidth = video.videoWidth;
         readerHeight = video.videoHeight;
-        reader = new zxing.BrowserMultiFormatReader();
+        reader = new zxing.BrowserMultiFormatReader(hints);
       }
       diagnostics.frames += 1;
+      const decodeStartedAt = performance.now();
       try {
         const code = reader.decode(video)?.getText();
+        diagnostics.lastDecodeMs = Math.round(performance.now() - decodeStartedAt);
         if (code) {
           diagnostics.findings += 1;
           diagnostics.lastCode = code;
           noteSighting(code);
         }
       } catch (error) {
+        // The empty frame is the everyday case - and the expensive one under
+        // TRY_HARDER, so its cost is measured too.
+        diagnostics.lastDecodeMs = Math.round(performance.now() - decodeStartedAt);
         // NotFoundException is the everyday case: this frame has no barcode.
         // Anything else (a frame the reader rejects, a dead canvas) counts
         // toward the give-up, the same as frames without pixels.
@@ -732,7 +754,7 @@ export async function openBarcodeScanModal(): Promise<void> {
       if (diagCanvas.height !== h) diagCanvas.height = h;
       diagCanvas.getContext('2d')?.drawImage(videoEl, 0, 0, w, h);
     }
-    if (diagStats) diagStats.textContent = `ticks ${session?.diagnostics.ticks ?? 0} | frames ${session?.diagnostics.frames ?? 0} | findings ${session?.diagnostics.findings ?? 0}${session?.diagnostics.lastCode ? ` | last ${session.diagnostics.lastCode}` : ''}`;
+    if (diagStats) diagStats.textContent = `ticks ${session?.diagnostics.ticks ?? 0} | frames ${session?.diagnostics.frames ?? 0} | findings ${session?.diagnostics.findings ?? 0}${session?.diagnostics.lastCode ? ` | last ${session.diagnostics.lastCode}` : ''}${session?.diagnostics.frames ? ` | decode ${session.diagnostics.lastDecodeMs}ms` : ''}`;
     if (diagSettings) {
       const caps = (session?.track.getCapabilities?.() ?? {}) as MediaTrackCapabilities & { focusMode?: string[] };
       const s = session?.track.getSettings?.() as (MediaTrackSettings & { focusMode?: string }) | undefined;

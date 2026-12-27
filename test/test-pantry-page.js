@@ -586,7 +586,7 @@ test('The scan beeps: the audio context is created on open (inside the gesture),
 test('When the decoder goes down the dialog shows the manual entry: a camera that never delivers pixels counts the frames down and the fallback comes', async () => {
   // A camera for the harness: fake stream, play() on the FakeElement. The
   // fake clip never reaches HAVE_CURRENT_DATA, so every frame is blank -
-  // twelve of them (~3s at the 250ms tick) and the decoder reports down;
+  // twenty-four of them (~3s at the 125ms tick) and the decoder reports down;
   // that must not stay silent.
   const { FakeElement } = await import('./fake-dom.js');
   /** @type {any} */ (FakeElement.prototype).play = () => Promise.resolve();
@@ -606,7 +606,7 @@ test('When the decoder goes down the dialog shows the manual entry: a camera tha
     await withPantry(FULL, async (page) => {
       await page.tap('.page-toolbar [data-action="scan-barcode"]');
       const { panel } = page.openDialog();
-      // 12 blank frames at real 250ms, then the give-up: the dialog shows
+      // 24 blank frames at real 125ms, then the give-up: the dialog shows
       // the manual entry with the manualFallback hint. settle() is
       // setImmediate rounds - the real timer cadence needs real time.
       await new Promise((resolve) => globalThis.setTimeout(resolve, 4200));
@@ -680,16 +680,16 @@ test('A code fires only across frames: three sightings confirm it, the focus get
       await settle(10); // startScan ran: the stream is attached, the decoder ticks on blank frames
       feedPixels(panel);
       const scanStage = /** @type {any} */ (panel.querySelector('[data-scan-stage="scan"]'));
-      // First sighting at the next tick (at most 250ms away), the second
-      // 250ms after that. The fire needs the third - earliest 500ms after
-      // the first - so at 400ms the dialog is still on the camera.
-      await new Promise((done) => globalThis.setTimeout(done, 400));
+      // First sighting at the next tick (at most 125ms away), the second
+      // 125ms after that. The fire needs the third - earliest 250ms after
+      // the first - so at 250ms the dialog is still on the camera.
+      await new Promise((done) => globalThis.setTimeout(done, 250));
       assert.equal(scanStage.hidden, false, 'two sightings of the same code are a guess - still scanning');
       // Two constraint calls so far: the continuous autofocus at the start.
       // (The merged tune lands ~1.5s in - the code fires long before.)
       assert.ok(calls.length >= 1, 'the focus ran at least once: continuous at start');
       assert.deepEqual(calls[0], { advanced: [{ focusMode: 'continuous' }] }, 'the stream asks for continuous autofocus');
-      // The third sighting (~750ms after the first) fires: the session
+      // The third sighting (~375ms after the first) fires: the session
       // stops, the dialog moves to the lookup, the form follows.
       await new Promise((done) => globalThis.setTimeout(done, 1000));
       assert.equal(scanStage.hidden, true, 'three frames of the same code: it is a barcode');
@@ -774,7 +774,7 @@ test('A hand-held barcode: the sightings come from anywhere in the frame and sti
       const { panel } = page.openDialog();
       await settle(10);
       feedPixels(panel);
-      // The three sightings land on the 1st, 4th and 7th frame (~250ms
+      // The three sightings land on the 1st, 4th and 7th frame (~375ms
       // apart): the third fires at ~750ms, all inside the 6s window. The
       // wait is generous - the harness tick can stretch under load.
       await new Promise((done) => globalThis.setTimeout(done, 2000));
@@ -816,7 +816,7 @@ test("A single frame's reading is a guess: the code that appears once expires - 
       const { panel } = page.openDialog();
       await settle(10);
       feedPixels(panel);
-      // 14+ frames at the 250ms tick: one sighting, then nothing but empty
+      // 28+ frames at the 125ms tick: one sighting, then nothing but empty
       // frames. The dialog stays on the camera the whole way.
       await new Promise((done) => globalThis.setTimeout(done, 3600));
       assert.ok(sightings >= 10, 'the frames kept decoding');

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.7] - 2026-12-27
+
+### Changed
+- **The scan looks at twice as many frames**. The decoder sampled one frame
+  every 250ms; the wall camera streams at 30fps, so a wobble could hide the
+  bars from every frame it did sample. It now samples every 125ms, and the
+  confirmation fires sooner - about two fifths of a second of holding the
+  barcode instead of three quarters. The give-up window for a camera that
+  never delivers stays about three seconds.
+- **zxing sweeps the whole frame**. The barcode readers scanned 25 rows around
+  the middle of the frame - a tilted, hand-held label near the edge, or held
+  sideways, slipped between them. The reader now runs with the try-harder
+  hint: every row of the frame is scanned, and a frame that shows nothing is
+  retried rotated 90 degrees.
+
+### Added
+- **The diagnostics panel counts the decode time**. The scan tick's wall time
+  shows next to the frame counters - the number that says whether a tick fits
+  the faster cadence or the decoder is the bottleneck.
+
 ## [2.105.6] - 2026-12-28
 
 ### Fixed
