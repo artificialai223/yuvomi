@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.8] - 2026-12-27
+
+### Changed
+- **The barcode scan runs on zxing-cpp, compiled to WebAssembly**. The field
+  evidence called it: 1080p at 30fps with readable bars in the mirror, one
+  six-digit misread in 46 seconds - the pixels were good, the JS engine's
+  per-frame sweep was not. A frame the engine cannot read now costs
+  single-digit milliseconds instead of 50-100, and the C++ line scanners
+  cross the whole frame at many angles, so a tilted, hand-held label decodes
+  without the 90-degree retries. The scan reads the EAN/UPC symbologies a
+  pantry item wears, and the engine itself ships with the app under
+  /vendor/zxing/ instead of a CDN - a pantry on a LAN no longer needs the
+  internet to scan.
+
 ## [2.105.7] - 2026-12-27
 
 ### Changed

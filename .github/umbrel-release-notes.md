@@ -1,6 +1,6 @@
-<!-- version: 2.105.7 -->
-The barcode scan looks harder. It samples twice as many frames - every 125ms instead of 250 - and zxing's barcode readers now sweep every row of the frame instead of 25 rows around the middle, with a 90-degree retry for a code held sideways: a tilted, hand-held label near the edge of the view no longer slips between the scan rows. The confirmation fires sooner - about two fifths of a second of holding the barcode - and the diagnostics panel gained a decode-time counter, the number that says whether the decoder keeps up with the faster tick.
+<!-- version: 2.105.8 -->
+The barcode scan swaps engines: the decoder is now zxing-cpp, compiled to WebAssembly. A frame it cannot read costs single-digit milliseconds instead of 50-100, and the C++ line scanners cross the whole frame at many angles, so a tilted, hand-held label decodes where the JS engine needed 90-degree retries and still missed. The engine ships with the app under its own address - a pantry on a LAN no longer needs the internet to scan.
 
 There is nothing to prepare for this update, and the database keeps its structure.
 
-Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.7
+Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.8

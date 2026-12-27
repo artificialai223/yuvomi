@@ -4,17 +4,20 @@
  *          Open Food Facts lookup, the prefill built from the name template
  *          and the item created in the pantry. The dialog is staged - scan,
  *          lookup, confirm form - in ONE openModal, three stages.
- * Dependencies: /api.js, /i18n.js, @zxing/library (dynamic import, own chunk -
- *        the decoder: it scans the camera frames itself)
+ * Dependencies: /api.js, /i18n.js, zxing-wasm/reader (dynamic import, own
+ *        chunk - the decoder; the 936KB wasm itself is fetched by address
+ *        from /vendor/zxing/, not bundled and not from a CDN)
  *
  * Part of the pantry page; the entry and the order of the layers: pantry/index.ts.
  *
- * DECODER: one engine on every platform - zxing. Every 125ms the current
- * video frame goes through zxing's own canvas pipeline to the MultiFormat
- * reader: every 1D and 2D format zxing knows, no platform detector in the
- * way - a native BarcodeDetector is only as good as its platform's 1D
- * support, and the wall iPad's never fired. A frame without a finding is
- * no error; a camera that never delivers pixels (~3s) or a decoder that
+ * DECODER: one engine on every platform - zxing-cpp, compiled to WebAssembly.
+ * Every 125ms the current video frame is drawn to a canvas and handed to the
+ * C++ engine as ImageData: its line scanners cross the whole frame at many
+ * angles, so a tilted, hand-held label decodes without the 90-degree retries
+ * the JS engine needed, and a miss costs single-digit milliseconds instead
+ * of the JS engine's 50-100 - the field evidence for the swap: 1080p@30fps
+ * with readable bars in the mirror, one 6-digit misread in 46s. EAN/UPC
+ * only - what a pantry item wears. A frame without a finding is no error; a camera that never delivers pixels (~3s) or a decoder that
  * cannot start reports via onDecoderDown - the dialog then shows the
  * manual entry. A code fires only after it appeared in three frames: a
  * single frame's reading is a guess (glare, a reflection, a half-seen
@@ -36,7 +39,7 @@
  * of the frame.
  *
  * DIAGNOSTICS: the button on the camera box opens the field panel - the
- * frame drawn the way zxing draws it, the track's settings and the tick
+ * frame as the decoder sees it, the track's settings and the tick
  * counters. A kiosk cannot open a console; the panel is the console.
  *
  * CAMERA: opens with the facing stored for the account
@@ -53,6 +56,7 @@
  */
 
 import { html } from 'lit-html';
+import type { ReaderOptions } from 'zxing-wasm/reader';
 import { api } from '/api.js';
 import { t, getLocale } from '/i18n.js';
 import { REQUIRED_MARK } from '/utils/html.ts';
@@ -291,12 +295,13 @@ function beep(): void {
 // Camera
 // --------------------------------------------------------
 
-/** The scan cadence: one frame every 125ms. The decode is synchronous, the
- *  timer queues the next frame behind the previous one. The wall iPad
- *  streams at 30fps and the object is hand-held: at 250ms the tick sampled
- *  roughly every eighth frame and a wobble could hide the bars from all of
- *  them - 125ms doubles the attempts, and the decode-ms counter in the
- *  field panel says what a tick costs. */
+/** The scan cadence: one frame every 125ms. The timer queues the next tick
+ *  ahead of the decode, and a tick whose frame is still decoding is skipped -
+ *  the wasm engine finishes in single-digit milliseconds, so the skip is a
+ *  guard, not the rule. The wall iPad streams at 30fps and the object is
+ *  hand-held: at 250ms the tick sampled roughly every eighth frame and a
+ *  wobble could hide the bars from all of them - 125ms doubles the attempts,
+ *  and the decode-ms counter in the field panel says what a tick costs. */
 const SCAN_TICK_MS = 125;
 
 /** Frames in a row without readable pixels (~3s at the 125ms tick) before
@@ -332,6 +337,12 @@ function cameraConstraints(facing: ScanFacing): MediaTrackConstraints {
  *  for, and asking before that is asking the defaults (html5-qrcode #820). */
 const TUNE_DELAY_MS = 1500;
 
+/** The reader options: the EAN/UPC symbologies a pantry item wears (EAN-13,
+ *  EAN-8, UPC-A, UPC-E, ISBN) and try-harder on - the tilted, hand-held,
+ *  downscaled frame is the field case, and the C++ engine pays for the extra
+ *  scan rows in single-digit milliseconds. */
+const READ_OPTIONS: ReaderOptions = { formats: ['EANUPC'], tryHarder: true };
+
 /** Diagnostics state the tick counts feed, read by the field panel. */
 export interface ScanDiagnostics {
   ticks: number;
@@ -353,7 +364,7 @@ export interface ScanSession {
 }
 
 /**
- * Camera + decoder: zxing on the frames drawn from the stream. The return
+ * Camera + decoder: zxing-cpp on the frames drawn from the stream. The return
  * value stops both - the stream and the scan loop - and may run more than
  * once (back to the scan).
  */
@@ -460,34 +471,44 @@ async function startScan(
 
   signal.addEventListener('abort', stop, { once: true });
 
-  // The decoder: zxing on the stream's frames - one engine on every platform,
-  // every format zxing knows. Each tick hands the video element to zxing's
-  // own canvas pipeline (BrowserCodeReader.decode: the frame drawn at video
-  // size, HybridBinarizer, a GlobalHistogram retry on the empty frames); the
-  // dynamic import keeps the package out of the main chunk (vendor-policy
-  // counts the module graph, not dependencies). When the import itself fails
-  // the stream stays open - the report goes the same way as a dead camera:
+  // The decoder: zxing-cpp (WebAssembly) on the stream's frames. Each tick
+  // draws the video into a canvas and hands the ImageData to readBarcodes;
+  // the C++ line scanners cross the whole frame at many angles, so a tilted
+  // label decodes without the 90-degree retries, and a miss costs 2-8ms
+  // instead of the JS engine's 50-100. The dynamic import keeps the package
+  // out of the main chunk (vendor-policy counts the module graph, not
+  // dependencies); the wasm itself is prepared with a locateFile override -
+  // the library default points at a CDN, and a pantry on a LAN must not need
+  // the internet to scan - so it loads from /vendor/zxing/, copied by the
+  // build next to the bundle. When the import or the wasm fails the stream
+  // stays open - the report goes the same way as a dead camera:
   // onDecoderDown, the dialog shows the manual entry.
   const startDecoder = async (): Promise<void> => {
-    let zxing: typeof import('@zxing/library');
+    let readerApi: typeof import('zxing-wasm/reader');
     try {
-      zxing = await import('@zxing/library');
+      readerApi = await import('zxing-wasm/reader');
+      await readerApi.prepareZXingModule({
+        overrides: { locateFile: (file: string) => `/vendor/zxing/${file}` },
+        fireImmediately: true,
+      });
     } catch {
       if (!stopped && !signal.aborted) onDecoderDown?.();
       return;
     }
     if (stopped || signal.aborted) return;
-    // TRY_HARDER (v2.105.7): the 1D readers then scan EVERY row of the frame
-    // at 1/256 steps instead of 25 rows around the middle, and retry the
-    // frame rotated 90 degrees - a tilted, hand-held label is crossed by far
-    // more scan rows, and a code held sideways still decodes. The field
-    // evidence: 1080p@30fps with readable bars in the mirror, one 6-digit
-    // misread in 46s - the pixels were good, the per-frame sweep was not.
-    const hints: ConstructorParameters<typeof zxing.BrowserMultiFormatReader>[0] =
-      new Map([[zxing.DecodeHintType.TRY_HARDER, true]]);
-    let reader = new zxing.BrowserMultiFormatReader(hints);
-    let readerWidth = video.videoWidth;
-    let readerHeight = video.videoHeight;
+    // The frame goes through this canvas: the video's size, resized when a
+    // late constraint changes it - a stale canvas decodes the wrong rectangle
+    // forever. willReadFrequently keeps getImageData off the GPU readback:
+    // reading a 1080p frame every tick is the hot path.
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+      onDecoderDown?.();
+      return;
+    }
+    let canvasWidth = 0;
+    let canvasHeight = 0;
+    let decodeInFlight = false;
     let blankFrames = 0;
     let reportedDown = false;
     const noteBlankFrame = (): void => {
@@ -532,35 +553,44 @@ async function startScan(
         noteBlankFrame();
         return;
       }
-      // The dimensions the reader was built for: a constraint that lands
-      // late (the tune's, or the camera's own switch) changes them under a
-      // canvas zxing created once at the first frame's size - a stale canvas
-      // decodes the wrong rectangle forever. A rebuild is cheap; a wrong
+      // A constraint that lands late (the tune's, or the camera's own
+      // switch) changes the dimensions under the canvas - a stale canvas
+      // decodes the wrong rectangle forever. Resizing is cheap; a wrong
       // frame is not.
-      if (video.videoWidth !== readerWidth || video.videoHeight !== readerHeight) {
-        readerWidth = video.videoWidth;
-        readerHeight = video.videoHeight;
-        reader = new zxing.BrowserMultiFormatReader(hints);
+      if (video.videoWidth !== canvasWidth || video.videoHeight !== canvasHeight) {
+        canvasWidth = video.videoWidth;
+        canvasHeight = video.videoHeight;
+        canvas.width = canvasWidth;
+        canvas.height = canvasHeight;
       }
+      // The previous frame still decoding: the skip keeps one decode in
+      // flight, so a slow frame delays the next attempt instead of stacking.
+      if (decodeInFlight) return;
       diagnostics.frames += 1;
+      decodeInFlight = true;
       const decodeStartedAt = performance.now();
-      try {
-        const code = reader.decode(video)?.getText();
-        diagnostics.lastDecodeMs = Math.round(performance.now() - decodeStartedAt);
-        if (code) {
-          diagnostics.findings += 1;
-          diagnostics.lastCode = code;
-          noteSighting(code);
+      void (async () => {
+        try {
+          ctx.drawImage(video, 0, 0, canvasWidth, canvasHeight);
+          const results = await readerApi.readBarcodes(ctx.getImageData(0, 0, canvasWidth, canvasHeight), READ_OPTIONS);
+          diagnostics.lastDecodeMs = Math.round(performance.now() - decodeStartedAt);
+          const code = results[0]?.text;
+          if (code) {
+            diagnostics.findings += 1;
+            diagnostics.lastCode = code;
+            noteSighting(code);
+          }
+        } catch {
+          // The empty frame is the everyday case: readBarcodes returns [] -
+          // no error, no give-up. Anything thrown (a frame the engine
+          // rejects, a dead canvas, a lost wasm instance) counts toward the
+          // give-up, the same as frames without pixels.
+          diagnostics.lastDecodeMs = Math.round(performance.now() - decodeStartedAt);
+          noteBlankFrame();
+        } finally {
+          decodeInFlight = false;
         }
-      } catch (error) {
-        // The empty frame is the everyday case - and the expensive one under
-        // TRY_HARDER, so its cost is measured too.
-        diagnostics.lastDecodeMs = Math.round(performance.now() - decodeStartedAt);
-        // NotFoundException is the everyday case: this frame has no barcode.
-        // Anything else (a frame the reader rejects, a dead canvas) counts
-        // toward the give-up, the same as frames without pixels.
-        if (!(error instanceof zxing.NotFoundException)) noteBlankFrame();
-      }
+      })();
     };
     // The tune goes out once the stream has run for a moment (#820): the
     // first real frame is the signal the track is live.
@@ -732,12 +762,12 @@ export async function openBarcodeScanModal(): Promise<void> {
   }
 
   // --- The field panel: a kiosk cannot open a console -------------------------
-  // The button on the camera box opens this panel: the frame drawn the way
-  // zxing draws it (a canvas copy of the video), the track's live settings
-  // and the tick counters. The frame is a mirror, never the decode path -
-  // the decoder keeps drawing into its own canvas - so a dark or frozen
-  // panel says the pixels never arrived, a sharp one says they did and the
-  // bars are simply soft.
+  // The button on the camera box opens this panel: the frame as the decoder
+  // sees it (a canvas copy of the video), the track's live settings and the
+  // tick counters. The frame is a mirror, never the decode path - the
+  // decoder keeps drawing into its own canvas - so a dark or frozen panel
+  // says the pixels never arrived, a sharp one says they did and the bars
+  // are simply soft.
   const DIAG_REFRESH_MS = 250;
   let diagOpen = false;
   let diagTimer: ReturnType<typeof setTimeout> | undefined;

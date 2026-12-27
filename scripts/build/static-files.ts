@@ -94,6 +94,8 @@ export const PACKAGE_COPIES: readonly PackageCopy[] = [
   { pkg: 'pdfjs-dist', from: 'LICENSE', to: 'vendor/pdfjs/LICENSE', precache: false, why: 'the license next to the files it covers' },
   { pkg: 'lucide', from: 'dist/umd/lucide.min.js', to: 'lucide.min.js', precache: true, dropSourceMapLine: true, why: 'classic deferred script in <head>, the icon bundle (window.lucide); lucide-scope.js right after it wraps the global' },
   { pkg: 'lucide', from: 'LICENSE', to: 'vendor/lucide/LICENSE', precache: false, why: 'the header of lucide.min.js points at a LICENSE file' },
+  { pkg: 'zxing-wasm', from: 'dist/reader/zxing_reader.wasm', to: 'vendor/zxing/zxing_reader.wasm', precache: false, why: 'the reader engine of the barcode scanner, fetched at its address by the locateFile override - the library default points at a CDN and a pantry on a LAN must not need the internet; only the scan modal opens it, so the 936KB stay out of the precache' },
+  { pkg: 'zxing-wasm', from: 'LICENSE', to: 'vendor/zxing/LICENSE', precache: false, why: 'the license next to the files it covers' },
 ];
 
 /**

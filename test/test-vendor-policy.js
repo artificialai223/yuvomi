@@ -40,15 +40,14 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
  * utils/phone-lib.ts und erst bei Bedarf geladen. Dasselbe Paket nutzt der Server,
  * deshalb `dependencies` und EIN Pin fuer beide.
  * sortablejs: Ziehen in Listen (#3605), nur in utils/sortable.ts und erst bei Bedarf.
- * @zxing/library: Der Decoder des Barcodescans im Vorrat
- * (pages/pantry/barcode-scan.ts) - ein Motor auf jeder Plattform, alle
- * Formate; dynamischer Import, eigener Chunk.
- * ts-custom-error: Laufzeit-Helfer (Custom-Error-Klassen) von
- * @zxing/library; landet transitiv in dessen Chunk, wird nie direkt
- * importiert und hat deshalb keinen eigenen Pin.
+ * zxing-wasm: Der Decoder des Barcodescans im Vorrat (pages/pantry/barcode-scan.ts)
+ * - zxing-cpp als WebAssembly, EAN/UPC; dynamischer Import, eigener Chunk. Das
+ * .wasm selbst liegt unter eigener Adresse in vendor/zxing/ (COPIED_PACKAGES
+ * unten), seine einzige Abhaengigkeit @types/emscripten ist ein Typpaket und
+ * landet in keinem Chunk.
  * @type {string[]}
  */
-const IMPORTED_PACKAGES = ['@oddbird/popover-polyfill', '@zxing/library', 'libphonenumber-js', 'lit-html', 'sortablejs', 'ts-custom-error'];
+const IMPORTED_PACKAGES = ['@oddbird/popover-polyfill', 'libphonenumber-js', 'lit-html', 'sortablejs', 'zxing-wasm'];
 
 /**
  * Pakete, deren Dateien der Build unveraendert nach dist/ kopiert, statt sie zu
@@ -59,9 +58,12 @@ const IMPORTED_PACKAGES = ['@oddbird/popover-polyfill', '@zxing/library', 'libph
  * laedt pdf.js selbst per Adresse.
  * lucide: das Icon-Buendel als klassisches Skript im Kopf (#3607); lucide-scope.js
  * umschliesst das Global `lucide`, bevor ein Modul laeuft.
+ * zxing-wasm: die Reader-Engine des Barcodescans; das .wasm laedt der Scanner
+ * per locateFile-Umweg aus vendor/zxing/ - der Bibliotheks-Standard zeigt auf
+ * einen CDN, und ein Vorrat im LAN braucht kein Internet zum Scannen.
  * @type {string[]}
  */
-const COPIED_PACKAGES = ['lucide', 'pdfjs-dist'];
+const COPIED_PACKAGES = ['lucide', 'pdfjs-dist', 'zxing-wasm'];
 
 /**
  * Laufzeit-Helfer, die die Werkzeugkette selbst in die Chunks legt (Preload,

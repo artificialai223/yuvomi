@@ -681,26 +681,22 @@ const STUBS = {
       return globalThis.__pdfjs.getDocument(...args);
     };
   `,
-  // @zxing/library: der Browser-CodeReader zeichnet VideoFrames auf ein
-  // Canvas - im Node-Kontext gibt es kein Canvas. Die Vorrats-Harnesse tauschen
-  // decode() ueber globalThis.__zxingDecode: der Hook liefert pro Frame ein
-  // Ergebnisobjekt ({ getText() }) oder wirft die hier exportierte
-  // NotFoundException (kein Barcode im Frame - der Normalfall, kein Fehler).
-  // Ohne Hook wirft jede Frame die NotFoundException, wie der echte Reader
-  // auf einem leeren Video. Sync, wie das Original: die Seite ruft decode()
-  // ohne await auf. DecodeHintType existiert, weil die Seite ihre Hints-Map
-  // daraus baut (TRY_HARDER, v2.105.7) - der Stub-Reader ignoriert hints.
-  // Ein Stub, der den Specifier nennt wie er im Import steht, ohne Zwilling -
-  // bare specifier trifft stubFor() vor dem Pfad-Fallback.
-  '@zxing/library': `
-    export class NotFoundException extends Error {}
-    export const DecodeHintType = { TRY_HARDER: 3 };
-    export class BrowserMultiFormatReader {
-      decode() {
-        const hook = globalThis.__zxingDecode;
-        if (typeof hook !== 'function') throw new NotFoundException('no barcode in the frame');
-        return hook();
-      }
+  // zxing-wasm/reader: der echte Reader liest ImageData von einem Canvas -
+  // im Node-Kontext gibt es kein Canvas, und das Wasm laeuft nicht. Die
+  // Vorrats-Harnesse tauschen die Frames ueber globalThis.__zxingDecode: der
+  // Hook liefert pro Frame den Code (einen String) oder '' fuer einen Frame
+  // ohne Barcode - der Normalfall, kein Fehler, wie das leere [] des echten
+  // Readers - und darf werfen (ein Frame, den der Reader zurueckweist; zaehlt
+  // gegen das Give-up). Ohne Hook ist jeder Frame leer, wie der echte Reader
+  // auf einem leeren Video. Async, wie das echte readBarcodes. Ein Stub, der
+  // den Specifier nennt wie er im Import steht, ohne Zwilling - bare
+  // specifier trifft stubFor() vor dem Pfad-Fallback.
+  'zxing-wasm/reader': `
+    export const prepareZXingModule = async () => ({});
+    export async function readBarcodes() {
+      const hook = globalThis.__zxingDecode;
+      const code = typeof hook === 'function' ? hook() : '';
+      return code ? [{ text: code }] : [];
     }
   `,
   // /shared/timezone.ts steht ebenfalls nicht hier - localStorage ist dort in

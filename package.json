@@ -1,6 +1,6 @@
 {
   "name": "yuvomi",
-  "version": "2.105.7",
+  "version": "2.105.8",
   "description": "Self-hosted family planner - calendar, tasks, shopping, meal planning, budget and more. Private, open-source, no subscription.",
   "main": "server/index.js",
   "type": "module",
@@ -909,7 +909,6 @@
   },
   "dependencies": {
     "@simplewebauthn/server": "14.0.3",
-    "@zxing/library": "0.23.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "bcrypt": "^6.0.0",
@@ -948,7 +947,8 @@
     "sharp": "^0.35.5",
     "sortablejs": "1.15.7",
     "typescript": "7.0.2",
-    "vite": "8.3.7"
+    "vite": "8.3.7",
+    "zxing-wasm": "3.1.9"
   },
   "allowScripts": {
     "better-sqlite3-multiple-ciphers@13.0.3": true,

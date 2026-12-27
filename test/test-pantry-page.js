@@ -672,7 +672,7 @@ test('A code fires only across frames: three sightings confirm it, the focus get
   const calls = [];
   const restore = await fakeScanCamera({ focusMode: ['continuous', 'auto'], pointsOfInterest: true }, calls);
   const g = /** @type {any} */ (globalThis);
-  g.__zxingDecode = () => ({ getText: () => '4271433322032' });
+  g.__zxingDecode = () => '4271433322032';
   try {
     await withPantry(FULL, async (page) => {
       await page.tap('.page-toolbar [data-action="scan-barcode"]');
@@ -719,8 +719,10 @@ test('The camera is tuned once the stream runs: one merged call asks for everyth
     height: 1080,
   }, calls);
   const g = /** @type {any} */ (globalThis);
-  const { NotFoundException } = await import('@zxing/library');
-  g.__zxingDecode = () => { throw new NotFoundException('no barcode'); };
+  // A frame the reader rejects: a throw (unlike a blank '' frame it counts
+  // toward the give-up) - 2s of ticks stay under the 24, the decoder runs
+  // on and the tune lands.
+  g.__zxingDecode = () => { throw new Error('no barcode'); };
   try {
     await withPantry(FULL, async (page) => {
       await page.tap('.page-toolbar [data-action="scan-barcode"]');
@@ -755,7 +757,6 @@ test('A hand-held barcode: the sightings come from anywhere in the frame and sti
   /** @type {any[]} */
   const calls = [];
   const restore = await fakeScanCamera({}, calls);
-  const { NotFoundException } = await import('@zxing/library');
   const g = /** @type {any} */ (globalThis);
   let n = 0;
   /** @type {number[]} */
@@ -764,9 +765,9 @@ test('A hand-held barcode: the sightings come from anywhere in the frame and sti
     n += 1;
     if (n === 1 || n === 4 || n === 7) {
       seen.push(n);
-      return { getText: () => '4271433322032' };
+      return '4271433322032';
     }
-    throw new NotFoundException('no barcode in the frame');
+    return '';
   };
   try {
     await withPantry(FULL, async (page) => {
@@ -802,13 +803,11 @@ test("A single frame's reading is a guess: the code that appears once expires - 
   /** @type {any[]} */
   const calls = [];
   const restore = await fakeScanCamera({}, calls);
-  const { NotFoundException } = await import('@zxing/library');
   const g = /** @type {any} */ (globalThis);
   let sightings = 0;
   g.__zxingDecode = () => {
     sightings += 1;
-    if (sightings === 1) return { getText: () => '4271433322032' };
-    throw new NotFoundException('no barcode in the frame');
+    return sightings === 1 ? '4271433322032' : '';
   };
   try {
     await withPantry(FULL, async (page) => {

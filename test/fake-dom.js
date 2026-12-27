@@ -412,6 +412,22 @@ export class FakeElement {
     return `<${this.tag}${this.id ? `#${this.id}` : ''}${cls ? `.${cls.split(/\s+/).join('.')}` : ''}>`;
   }
 
+  /** Der 2D-Kontext von <canvas> (im Browser nur dort): drawImage ist ein
+   *  No-op - die Pixel des Frames kommen ueber den __zxingDecode-Stub von
+   *  readBarcodes - und getImageData liefert leere RGBA-Daten in der
+   *  gewuenschten Groesse. */
+  getContext(kind) {
+    if (this.tagName !== 'CANVAS' || kind !== '2d') return null;
+    return {
+      canvas: this,
+      drawImage() {},
+      /** @param {number} _x @param {number} _y @param {number} width @param {number} height */
+      getImageData(_x, _y, width, height) {
+        return { data: new Uint8ClampedArray(Math.max(0, width) * Math.max(0, height) * 4), width, height };
+      },
+    };
+  }
+
   /** Der Tag klein - so fragt ihn auch die Kaskade. */
   get tag() { return this.tagName.toLowerCase(); }
   get localName() { return this.tag; }
