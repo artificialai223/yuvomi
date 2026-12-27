@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.104.0] - 2026-12-27
+
 ### Added
+- **Pantry: add items from a barcode scan**. A new "Add from Barcode" button in the pantry toolbar
+  opens the camera: point it at a product's barcode and the item is looked up in Open Food Facts.
+  A confirm form pre-fills name, quantity, unit, category and best-before date, and everything
+  stays editable before the item joins the pantry. The name follows a template that admins set in
+  the module's settings, with placeholders for brand, item, quantity and category. Scanned
+  products are cached on the device for 30 days, and a code typed by hand works when no camera is
+  available. The lookup runs on your own server (`GET /api/v1/pantry/scan-lookup/{code}`), so the
+  browser never talks to a third party.
 - **A repeating task can be a routine** (#1713). A routine keeps its people, points, reminder,
   lock and history, but a missed turn does not leave it overdue: a daily or weekly one moves on to
   its next turn, with no entry for the days skipped, and a longer interval waits, counted from the
