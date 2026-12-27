@@ -20,9 +20,10 @@ const TEMPLATE_RE = /\{(brand|item|quantity|category)\}/g;
 const SEPARATOR_RE = /^[\s]*[-–—:,/|·+]+[\s]*$/;
 
 /**
- * Dieselbe Engine wie public/pages/pantry/barcode-scan.ts - ein Drittmodul
- * kennt nur die drei Facaden und kann sie nicht teilen; die Funktion ist
- * klein genug, dass die Zweiheit billiger ist als ein vierter Facadenpfad.
+ * The same engine as public/pages/pantry/barcode-scan.ts - a third-party
+ * module only knows the three facades and cannot share with them; the
+ * function is small enough that the duplication is cheaper than a fourth
+ * facade path.
  */
 function applyTemplate(template, vars) {
   const tokens = [];
@@ -96,8 +97,8 @@ export async function render(host, { user, query, section } = {}) {
     preview.textContent = applyTemplate(input.value, sampleVars());
   };
 
-  // Die aktuelle Vorlage: der Server liefert die WIRKSAME zurueck (leer
-  // gelesen zurueck = Default), ein Fehler laesst beim Default stehen.
+  // The current template: the server answers with the EFFECTIVE one (read
+  // back empty = default), an error leaves the default in place.
   try {
     const res = await api.get('/pantry/scan-settings');
     input.value = String(res.data?.template || '').trim() || DEFAULT_TEMPLATE;
@@ -111,8 +112,8 @@ export async function render(host, { user, query, section } = {}) {
     updatePreview();
   });
 
-  // Ein Chip fuegt seine Variable an der Cursor-Stelle ein - nicht am Ende:
-  // wer zwischen zwei Teilen schreibt, meint zwischen zwei Teilen.
+  // A chip inserts its variable at the cursor - not at the end: whoever
+  // writes between two parts means between two parts.
   wrap.querySelectorAll('.pantry-scan-settings__chip').forEach((chip) => {
     chip.addEventListener('click', () => {
       const token = `{${chip.dataset.var}}`;
@@ -131,8 +132,8 @@ export async function render(host, { user, query, section } = {}) {
     saveBtn.disabled = true;
     status.textContent = '';
     try {
-      // LEER ist erlaubt: der Server liest "" als die Default-Vorlage und
-      // gibt sie zurueck - das Feld zeigt dann, was wirklich gilt.
+      // EMPTY is allowed: the server reads "" as the default template and
+      // answers with it - the field then shows what really holds.
       const res = await api.put('/pantry/scan-settings', { template: input.value.trim() });
       input.value = String(res.data?.template || '').trim() || DEFAULT_TEMPLATE;
       status.textContent = t('extensions.pantry-scan.settings.saved');

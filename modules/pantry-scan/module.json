@@ -3,7 +3,7 @@
   "id": "pantry-scan",
   "name": "Pantry Barcode Scan",
   "version": "1.0.0",
-  "description": "Legt Vorratsartikel per Barcode an: Kamera-Scan im Vorrat, Nachschlag im Open Food Facts, Namensvorlage in den Haushaltseinstellungen.",
+  "description": "Adds pantry items by barcode: camera scan on the Pantry page, Open Food Facts lookup, name template in the household settings.",
   "icon": "scan-barcode",
   "accent": "#0EA5E9",
   "entry": "index.js",

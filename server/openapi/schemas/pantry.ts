@@ -116,7 +116,8 @@ export const pantrySchemas = {
         enum: ['environment', 'user'],
         description: 'The camera the scan modal opens with: `environment` (the back camera, '
           + 'the default) or `user` (the front one, for a device the scanner faces - the wall '
-          + 'tablet). The flip button in the scan modal stores what it switched to.',
+          + 'tablet). The flip button in the scan modal stores what it switched to, on the '
+          + 'flipping account\'s own key: every account opens its scan with its own last flip.',
       },
     },
   },

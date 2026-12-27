@@ -1,32 +1,32 @@
 /**
- * Modul: Vorrat - Aus Barcode anlegen
- * Zweck: Der "Aus Barcode"-Weg der Werkzeugleiste: Kamera-Scan-Dialog,
- *        Nachschlag im Open Food Facts, Vorbelegung uebers Namens-Templat und
- *        Anlegen im Vorrat. Der Dialog ist abgestuft - Scan, Nachschlag,
- *        Bestaetigungsformular - in EINEM openModal, drei Stufen.
- * Abhaengigkeiten: /api.js, /i18n.js, @zxing/library (dynamischer Import,
- *        eigener Chunk - Safety net, wenn der native Detector nie feuert)
+ * Module: Pantry - add from barcode
+ * Purpose: the toolbar's "Add from Barcode" path: the camera scan dialog, the
+ *          Open Food Facts lookup, the prefill built from the name template
+ *          and the item created in the pantry. The dialog is staged - scan,
+ *          lookup, confirm form - in ONE openModal, three stages.
+ * Dependencies: /api.js, /i18n.js, @zxing/library (dynamic import, own chunk -
+ *        the safety net for when the native detector never fires)
  *
  * Part of the pantry page; the entry and the order of the layers: pantry/index.ts.
  *
- * DECODER: erst der native BarcodeDetector (Android Chrome, Safari 17+), dann
- * der gebuendelte zxing-Fallback fuer 1D-Codes - auf demselben Stream, den
- * die Kamera haelt. Fehlt der native Detector, laeuft zxing von Anfang an;
- * feuert er nie (WebKit-Detektoren dekodieren 1D sporadisch bis nie),
- * uebernimmt er nach ~3s leeren Frames. Beide laufen mit ~250ms Takt; ein
- * 5s Duplicate-Guard verhindert, dass derselbe Code nach dem Zuruecklegen
- * sofort erneut ausloest.
+ * DECODER: the native BarcodeDetector first (Android Chrome, Safari 17+), then
+ * the bundled zxing fallback for 1D codes - on the same stream the camera
+ * holds. Without the native detector zxing runs from the start; when it never
+ * fires (WebKit detectors decode 1D sporadically at best), it takes over
+ * after ~3s of empty frames. Both tick at ~250ms; a 5s duplicate guard keeps
+ * the same code from firing again right after being put down.
  *
- * KAMERA: geoeffnet wird mit der im sync_config gespeicherten Ausrichtung
- * (`pantry_scan_facing`, Default `environment` = zurueck). Der Flip-Knopf am
- * Kasten startet den Stream mit der anderen Ausrichtung neu und schickt sie
- * per PUT /pantry/scan-settings - gespeichert werden darf sie nur als Admin,
- * ein Member flippt fuer die laufende Sitzung.
+ * CAMERA: opens with the facing stored for the account
+ * (`pantry_scan_facing:user:<id>`, default `environment` = the back camera).
+ * The flip button on the box restarts the stream with the other facing and
+ * sends it per PUT /pantry/scan-settings - every member may write the facing
+ * (the wall tablet scans with a member account, the flip must survive the
+ * next open, on its own key), the template only an admin.
  *
- * NAMENSTEMPLAT: kommt von GET /pantry/scan-settings (die Modul-Einstellungen
- * unter Settings > Modules) und befuellt NUR das Namensfeld - editing bleibt.
- * Leere Template-Teile lassen ihr Trennzeichen fallen: "{brand} - {item}" ohne
- * Marke wird zu "{item}", nicht zu " - {item}".
+ * NAME TEMPLATE: comes from GET /pantry/scan-settings (the module settings
+ * under Settings > Modules) and fills ONLY the name field - editing stays.
+ * Empty template parts drop their separator: "{brand} - {item}" without a
+ * brand becomes "{item}", not " - {item}".
  */
 
 import { html } from 'lit-html';
@@ -52,10 +52,10 @@ import type { PantryItemPayload } from './types.ts';
 // Open Food Facts
 // --------------------------------------------------------
 
-// Die Feldliste der Produktantwort steht serverseitig in
-// server/routes/pantry-scan-lookup.js - der Proxy baut die URL. Hier bleibt
-// das Interface, das den Antwort-Teilen folgt, die der Vorrat liest.
-const OFF_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 Tage
+// The product answer's field list lives server-side in
+// server/routes/pantry-scan-lookup.js - the proxy builds the URL. What stays
+// here is the interface following the answer parts the pantry reads.
+const OFF_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const OFF_TIMEOUT_MS = 8000;
 const DUPLICATE_GUARD_MS = 5000;
 
@@ -71,11 +71,11 @@ interface OffProduct {
 }
 
 /**
- * Der Artikel hinter einem Code: zuerst der 30-Tage-Cache im localStorage,
- * dann der Server-Proxy `/api/v1/pantry/scan-lookup` - world.openfoodfacts.org
- * liegt hinter dem CSP `connect-src 'self'`, ein direkter Abruf aus der Seite
- * ware daran zerschossen (`lc` fuer den lokalen Namen). Ein `status: 0` oder
- * ein Fehler ist KEIN Wurf: null heisst "manuell ausfuellen".
+ * The product behind a code: first the 30-day cache in localStorage, then the
+ * server proxy `/api/v1/pantry/scan-lookup` - world.openfoodfacts.org sits
+ * behind the CSP `connect-src 'self'`, a direct fetch from the page would
+ * crash into it (`lc` for the localized name). A `status: 0` or an error is
+ * NOT a miss: null means "fill in by hand".
  */
 async function lookupProduct(code: string): Promise<OffProduct | null> {
   const cacheKey = `yuvomi.off.${code}`;
@@ -84,7 +84,7 @@ async function lookupProduct(code: string): Promise<OffProduct | null> {
     if (cached && typeof cached.ts === 'number' && Date.now() - cached.ts < OFF_CACHE_TTL_MS && cached.product) {
       return cached.product as OffProduct;
     }
-  } catch { /* ein kaputter Cache-Eintrag ist der naechste Aufruf */ }
+  } catch { /* a broken cache entry is the next call's problem */ }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OFF_TIMEOUT_MS);
@@ -95,7 +95,7 @@ async function lookupProduct(code: string): Promise<OffProduct | null> {
     const data = await response.json() as { status?: number; product?: OffProduct };
     const product = data?.status === 1 && data.product ? data.product : null;
     if (product) {
-      try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), product })); } catch { /* Voll */ }
+      try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), product })); } catch { /* full */ }
     }
     return product;
   } catch {
@@ -106,22 +106,22 @@ async function lookupProduct(code: string): Promise<OffProduct | null> {
 }
 
 // --------------------------------------------------------
-// Namens-Templat
+// Name template
 // --------------------------------------------------------
 
 const TEMPLATE_VARS = ['brand', 'item', 'quantity', 'category'] as const;
 const DEFAULT_TEMPLATE = '{brand} - {item}';
 const TEMPLATE_RE = /\{(brand|item|quantity|category)\}/g;
-/** Ein Literal, das nur aus Trennzeichen besteht - darf fallen, wenn ein Teil leer faellt. */
+/** A literal made only of separators - may drop when a part comes out empty. */
 const SEPARATOR_RE = /^[\s]*[-–—:,/|·+]+[\s]*$/;
 
 interface TemplateVars { brand: string; item: string; quantity: string; category: string }
 
 /**
- * Setzt die Variablen ein. Faellt eine Variable leer weg, faellt auch das
- * Trennzeichen neben ihr weg (" - " zwischen zwei Variablen), und was uebrig
- * bleibt wird von Leerzeichen befreit - "{brand} - {item}" ohne Marke lautet
- * "Nudeln", nicht " - Nudeln".
+ * Substitutes the variables. A variable that comes out empty drops out, and
+ * so does the separator next to it (" - " between two variables), and what
+ * remains is freed of stray spaces - "{brand} - {item}" without a brand
+ * reads "Pasta", not " - Pasta".
  */
 export function applyTemplate(template: string, vars: TemplateVars): string {
   const tokens: Array<{ kind: 'var' | 'text'; text: string }> = [];
@@ -151,18 +151,17 @@ export function applyTemplate(template: string, vars: TemplateVars): string {
 }
 
 // --------------------------------------------------------
-// Kamera-Ausrichtung
+// Camera facing
 // --------------------------------------------------------
 
-/** Die Rueck- (`environment`) oder die Front-Kamera (`user`) des Geraets. */
+/** The device's back (`environment`) or front (`user`) camera. */
 export type ScanFacing = 'environment' | 'user';
 
 interface ScanSettings { template: string; facing: ScanFacing }
 
 /**
- * Vorlage UND Ausrichtung aus einem GET. Ein Fehler laesst beim Default
- * stehen - die Kamera ohne gespeicherte Auswahl ist der Regelfall, nicht der
- * Fehlerfall.
+ * Template AND facing from one GET. An error leaves the defaults in place -
+ * a camera without a stored choice is the rule, not the failure.
  */
 async function loadScanSettings(): Promise<ScanSettings> {
   try {
@@ -176,13 +175,13 @@ async function loadScanSettings(): Promise<ScanSettings> {
 }
 
 // --------------------------------------------------------
-// Produkt -> Formular-Werte
+// Product -> form values
 // --------------------------------------------------------
 
 /**
- * Die Mengenangabe des Produkts ("500 g", "1.5 L") in Menge + Vorrats-Einheit.
- * Passt der Einheits-Text nicht zu einer Vorratseinheit, bleibt beim Default
- * (1 / Stueck) - die Angabe steht im Template bzw. im Formular zur Wahl.
+ * The product's quantity ("500 g", "1.5 L") as quantity + pantry unit. When
+ * the unit text does not match a pantry unit it stays at the default
+ * (1 / piece) - the value is up for choice in the template or the form.
  */
 function parseOffQuantity(text: string | undefined): { quantity: number; unit: string } | null {
   if (!text) return null;
@@ -196,8 +195,8 @@ function parseOffQuantity(text: string | undefined): { quantity: number; unit: s
 }
 
 /**
- * Die Kategorie des Produkts: die letzten Segmente seiner OFF-Tags gegen die
- * Kategorien des Haushalts. Trifft nichts, gilt die Default-Kategorie.
+ * The product's category: the last segments of its OFF tags against the
+ * household's categories. When nothing matches, the default category holds.
  */
 function matchCategory(tags: string[] | undefined): string {
   const known = new Map(state.categories.map((cat) => [cat.name.toLowerCase(), cat.name]));
@@ -213,19 +212,18 @@ function validDateKey(value: string | undefined): string | null {
 }
 
 // --------------------------------------------------------
-// Ton
+// Sound
 // --------------------------------------------------------
 
 /**
- * Der Piep beim Treffer. Ein WebAudio-Oszillator statt navigator.vibrate:
- * iOS Safari kannt es nicht, und der Kontext darf erst nach einer Geste
- * laufen - angelegt wird er beim Oeffnen des Dialogs (ein Knopf Tipp).
- * Verloren die Geste den Weg zum Kontext - das Dynamic-Import des Moduls
- * oder eine Kiosk-WebView koennen sie kosten -, startet er suspended:
- * beep() ruft dann resume() und laesst den Ton feuern, sobald der Kontext
- * laeuft. Die Knopfe im Dialog (Flip, manuelle Eingabe) primen bei jedem
- * Tipp noch einmal, damit ein spaeter unterbrochener Kontext wieder weg
- * ist, bevor ein Treffer kommt.
+ * The beep on a hit. A WebAudio oscillator instead of navigator.vibrate:
+ * iOS Safari does not know it, and the context may only run after a gesture
+ * - created when the dialog opens (a button tap). When the gesture loses
+ * its way to the context - the module's dynamic import or a kiosk WebView
+ * can cost it - the context starts suspended: beep() then calls resume()
+ * and fires the tone as soon as the context runs. The dialog's buttons
+ * (flip, manual entry) prime it once more on every tap, so a context
+ * interrupted later is on its way again before the next hit arrives.
  */
 let audioContext: AudioContext | null = null;
 
@@ -252,31 +250,31 @@ function playTone(ctx: AudioContext): void {
 
 function beep(): void {
   try {
-    if (!audioContext) primeAudio(); // fehlt der Kontext ganz: anlegen (Geste her)
+    if (!audioContext) primeAudio(); // context missing entirely: create one (gesture required)
     const ctx = audioContext;
     if (!ctx) return;
     if (ctx.state === 'running') {
       playTone(ctx);
       return;
     }
-    // Suspended (Kiosk, verlorene Geste): resume und Ton, sobald der Kontext
-    // laeuft. Der allererste Ton koennte so einen Takt spaeter kommen - der
-    // naechste auf jeden Fall, und resume bleibt bis dahin haendig.
+    // Suspended (kiosk, lost gesture): resume and the tone as soon as the
+    // context runs. The very first tone may arrive a beat later - the next
+    // one for sure, and resume is pending until then.
     void ctx.resume().then(() => { if (ctx.state === 'running') playTone(ctx); }).catch(() => undefined);
   } catch { /* still */ }
 }
 
 // --------------------------------------------------------
-// Kamera
+// Camera
 // --------------------------------------------------------
 
 const DECODE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'itf', 'code_39'];
 
-/** Leere native Frames (~3s bei 250ms Takt), bis zxing das Uebernehmen
- *  uebernimmt - Safety net fuer Detector, die 1D-Codes nie finden. */
+/** Empty native frames (~3s at the 250ms tick) before zxing takes over -
+ *  the safety net for detectors that never find 1D codes. */
 const NATIVE_EMPTY_LIMIT = 12;
 
-/** Die Constraints fuer eine Ausrichtung - nur das facingMode wechselt. */
+/** The constraints for one facing - only the facingMode changes. */
 function cameraConstraints(facing: ScanFacing): MediaTrackConstraints {
   return {
     facingMode: { ideal: facing },
@@ -292,15 +290,16 @@ interface ScanSession {
 }
 
 /**
- * Kamera + Decoder: erst der native BarcodeDetector, sonst zxing. Der
- * Rueckgabewert stoppt beides - der Stream und der Decoder-Lauf - und darf
- * mehrmals laufen (Zurueck zum Scan).
+ * Camera + decoder: the native BarcodeDetector first, otherwise zxing. The
+ * return value stops both - the stream and the decoder run - and may run
+ * more than once (back to the scan).
  */
 async function startScan(
   video: HTMLVideoElement,
   onCode: (code: string) => void,
   signal: AbortSignal,
   facing: ScanFacing = 'environment',
+  onDecoderDown?: () => void,
 ): Promise<ScanSession> {
   const constraints = cameraConstraints(facing);
   const stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
@@ -312,9 +311,9 @@ async function startScan(
   video.muted = true;
   await video.play().catch(() => undefined);
 
-  // lib.dom kennt torch weder im Capabilities- noch im Constraint-Set: die
-  // Auslesen laufen ueber Casts an der Aufrufstelle, nicht ueber die
-  // Schnittmenge am Track (ueberschlagert die Signatur nur).
+  // lib.dom knows torch neither in the capabilities nor the constraint set:
+  // the reads go through casts at the call site, not through the intersection
+  // on the track (only shadows the signature).
   const track = stream.getVideoTracks()[0] as MediaStreamTrack & {
     getCapabilities?: () => MediaTrackCapabilities;
     applyConstraints?: (c: MediaTrackConstraints) => Promise<void>;
@@ -345,50 +344,61 @@ async function startScan(
 
   signal.addEventListener('abort', stop, { once: true });
 
-  // Der Fallback-Decoder: zxing 1D auf dem Stream, den wir schon halten
-  // (decodeFromStream - kein zweites getUserMedia). Der dynamische Import
-  // haelt das Paket aus dem Haupt-Chunk (vendor-policy zaehlt den
-  // Modulgraphen, nicht dependencies).
+  // The fallback decoder: zxing 1D on the stream we already hold
+  // (decodeFromStream - no second getUserMedia). The dynamic import keeps
+  // the package out of the main chunk (vendor-policy counts the module
+  // graph, not dependencies). When IT fails - the chunk did not load, the
+  // stream is unreadable for zxing - it reports via onDecoderDown so the
+  // dialog shows the manual entry instead of dying silently.
   const runZxing = async (): Promise<void> => {
     if (zxingStarted || stopped || signal.aborted) return;
     zxingStarted = true;
-    const { BrowserMultiFormatReader } = await import('@zxing/library');
-    if (stopped || signal.aborted) return;
-    const reader = new BrowserMultiFormatReader(undefined, 250);
-    zxingReset = () => reader.reset();
-    void reader.decodeFromStream(stream, video, (result) => {
-      if (result && !stopped && !signal.aborted) onCode(result.getText());
-    }).catch(() => undefined);
+    try {
+      const { BrowserMultiFormatReader } = await import('@zxing/library');
+      if (stopped || signal.aborted) return;
+      const reader = new BrowserMultiFormatReader(undefined, 250);
+      zxingReset = () => reader.reset();
+      await reader.decodeFromStream(stream, video, (result) => {
+        if (result && !stopped && !signal.aborted) onCode(result.getText());
+      });
+    } catch {
+      if (!stopped && !signal.aborted) onDecoderDown?.();
+    }
   };
 
   if (typeof BarcodeDetector !== 'undefined') {
-    // Safety net: WebKit (Safari 17+) hat einen BarcodeDetector, dekodiert
-    // 1D-Codes aber sporadisch bis nie - ein Detector, der nie feuert, ist
-    // nicht von "noch nicht ausgerichtet" zu unterscheiden. Nach
-    // NATIVE_EMPTY_LIMIT leeren Frames uebernimmt zxing fuer den Rest der
-    // Session; ein frueher Wechsel ist harmlos, er dekodiert EAN-13 ohnehin.
+    // Safety net: WebKit (Safari 17+) has a BarcodeDetector but decodes
+    // 1D codes sporadically at best - a detector that never fires is no
+    // different from "not aimed yet". After NATIVE_EMPTY_LIMIT empty frames
+    // zxing takes over for the rest of the session; an early switch is
+    // harmless, it decodes EAN-13 anyway.
     const detector = new BarcodeDetector({ formats: DECODE_FORMATS });
     let emptyFrames = 0;
     const tick = async () => {
       if (stopped || signal.aborted || zxingStarted) return;
+      // Thrown frames count as empty: when the detector throws (frame not
+      // ready yet, WebKit mood) a silent catch would hold the counter at
+      // null and zxing would never take over.
+      let codes: Array<{ rawValue: string }> | null = null;
       try {
-        const codes = await detector.detect(video);
-        if (codes.length > 0) {
-          onCode(codes[0].rawValue);
-        } else {
-          emptyFrames += 1;
-          if (emptyFrames >= NATIVE_EMPTY_LIMIT) {
-            void runZxing().catch(() => undefined);
-            return;
-          }
+        codes = await detector.detect(video);
+      } catch { /* a frame without a finding is no error */ }
+      if (stopped || signal.aborted || zxingStarted) return;
+      if (codes && codes.length > 0) {
+        onCode(codes[0].rawValue);
+      } else {
+        emptyFrames += 1;
+        if (emptyFrames >= NATIVE_EMPTY_LIMIT) {
+          void runZxing().catch(() => undefined);
+          return;
         }
-      } catch { /* ein leerer Frame ist kein Fehler */ }
+      }
       if (!stopped && !signal.aborted) detectorTimer = setTimeout(tick, 250);
     };
     void tick();
   } else {
-    // Kein nativer Detector: zxing direkt. Eine Ablehnung propagiert in den
-    // mount-Aufruf - dort zeigt showFallback die manuelle Eingabe.
+    // No native detector: zxing directly. A rejection propagates into the
+    // mount call - there showFallback shows the manual entry.
     await runZxing();
   }
 
@@ -396,7 +406,7 @@ async function startScan(
 }
 
 // --------------------------------------------------------
-// Der Dialog
+// The dialog
 // --------------------------------------------------------
 
 type Stage = 'scan' | 'progress' | 'form';
@@ -414,12 +424,12 @@ export async function openBarcodeScanModal(): Promise<void> {
   let lastCodeAt = 0;
   let foundProduct: OffProduct | null = null;
   let foundCode = '';
-  // Der Dialog ist offen, bis onClose laeuft. handleCode darf das NICHT aus
-  // formStage.hidden schliessen: setStage('progress') verbirgt das Formular
-  // selbst, also waere die Frage nach der Antwort des Lookups immer "zu".
+  // The dialog is open until onClose runs. handleCode must NOT close it from
+  // formStage.hidden: setStage('progress') hides the form itself, so asking
+  // about the lookup's answer would always be "closed".
   let dialogOpen = true;
 
-  // --- Die Elemente, die der Stage-Wechsel und der Speicher brauchen --------
+  // --- The elements the stage switch and the save need -----------------------
   let videoEl: HTMLVideoElement | null = null;
   let scanStage: HTMLElement | null = null;
   let progressStage: HTMLElement | null = null;
@@ -476,7 +486,7 @@ export async function openBarcodeScanModal(): Promise<void> {
     }
   }
 
-  /** Der gemeinsame Weg vom Code zum Formular - Scan wie manuelle Eingabe. */
+  /** The shared path from code to form - scan and manual entry alike. */
   async function handleCode(raw: string): Promise<void> {
     const code = String(raw || '').trim();
     if (!code) return;
@@ -489,28 +499,28 @@ export async function openBarcodeScanModal(): Promise<void> {
     session = null;
     setStage('progress');
     foundProduct = await lookupProduct(code);
-    if (!formStage || !dialogOpen) return; // der Dialog ist schon zu
+    if (!formStage || !dialogOpen) return; // the dialog is already closed
     fillForm();
     setStage('form');
   }
 
   /**
-   * Der Flip-Knopf am Kasten: der Stream mit der anderen Ausrichtung neu.
-   * Gespeichert per PUT - nur der Admin darf schreiben (requireAdmin), ein
-   * Member flippt fuer die laufende Sitzung und der PUT stillschweigend
-   * verpufft am Gate. Der Flip ist nie der Fehlerfall: faellt der neue Stream
-   * aus, bleibt die manuelle Eingabe.
+   * The flip button on the box: the stream restarted with the other facing.
+   * Stored per PUT on the CALLER's own key - every member may write the
+   * facing, the flip survives the next open even on the wall tablet's member
+   * account. The flip is never the failure case: if the new stream fails,
+   * the manual entry stays.
    */
   async function flipCamera(): Promise<void> {
     if (!videoEl || stage !== 'scan') return;
-    primeAudio(); // ein Tipp auf den Flip-Knopf ist eine Geste - Kontext mitnehmen
+    primeAudio(); // a tap on the flip button is a gesture - take the context with it
     facing = facing === 'environment' ? 'user' : 'environment';
     const flipSignal = new AbortController();
     session?.stop();
     session = null;
     try {
-      const scanned = await startScan(videoEl, (code) => void handleCode(code), flipSignal.signal, facing);
-      if (!dialogOpen) { scanned.stop(); return; } // der Dialog ist schon zu
+      const scanned = await startScan(videoEl, (code) => void handleCode(code), flipSignal.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback')));
+      if (!dialogOpen) { scanned.stop(); return; } // the dialog is already closed
       session = scanned;
       if (scanned.hasTorch && torchBtn) torchBtn.hidden = false;
       else if (torchBtn) torchBtn.hidden = true;
@@ -518,8 +528,8 @@ export async function openBarcodeScanModal(): Promise<void> {
       showFallback(t('extensions.pantry-scan.cameraError'));
     }
     if (flipBtn) flipBtn.setAttribute('aria-pressed', facing === 'user' ? 'true' : 'false');
-    // Optimistisch: die neue Ausrichtung gilt ab hier auch lokal; der PUT
-    // haelt sie fest, wo der Nutzer Admin ist.
+    // The new facing holds from here on, locally and in sync_config - the PUT
+    // writes the facing for members too, the template stays the admin's.
     void api.put('/pantry/scan-settings', { facing }).catch(() => undefined);
   }
 
@@ -576,8 +586,8 @@ export async function openBarcodeScanModal(): Promise<void> {
       const res = await api.post('/pantry', payload);
       state.items.push(res.data);
       await reloadAfterSave(() => loadPantry());
-      // Nur diesen Dialog schliessen, nicht einen, der waehrend der Anfrage
-      // aufgegangen ist (#1997) - wie saveItem() in dialogs/item.ts.
+      // Close only THIS dialog, not one that opened during the request
+      // (#1997) - like saveItem() in dialogs/item.ts.
       await dialog.close({ force: true });
       renderFilters();
       pantryHooks.renderList!({ motion: true });
@@ -682,8 +692,8 @@ export async function openBarcodeScanModal(): Promise<void> {
 
       setStage('scan');
 
-      // Die manuelle Eingabe: Code eintippen und nachschlagen - derselbe Weg
-      // wie der Scan.
+      // The manual entry: type the code in and look it up - the same path
+      // as the scan.
       body.querySelector('#pantry-scan-manual-lookup')?.addEventListener('click', () => {
         const input = body.querySelector<HTMLInputElement>('#pantry-scan-code');
         void handleCode(input?.value || '');
@@ -695,26 +705,26 @@ export async function openBarcodeScanModal(): Promise<void> {
         }
       });
 
-      // Escape-Klappe: auch mit laufender Kamera kann der Decoder nie
-      // feuern - die manuelle Eingabe ist derselbe Weg wie der Scan. Der
-      // Tipp primen den Audio-Kontext mit: der naechste Treffer piept.
+      // The escape hatch: even with the camera running the decoder may never
+      // fire - the manual entry is the same path as the scan. The tap primes
+      // the audio context too: the next hit beeps.
       body.querySelector('#pantry-scan-manual-entry')?.addEventListener('click', () => {
         primeAudio();
         showFallback(t('extensions.pantry-scan.manualFallback'));
       });
 
-      // Der "Hinzufuegen"-Knopf entsteht erst in setStage('form') - der
-      // Footer wird pro Stufe neu gebaut. Einmal hier am dauerhaften
-      // footerEl delegiert (replaceChildren wirft den Listener nicht weg),
-      // nicht waehrend des Mounts verdrahtet, wo der Knopf noch nicht da ist.
+      // The "Add" button is only created in setStage('form') - the footer is
+      // rebuilt per stage. Delegated once on the durable footerEl here
+      // (replaceChildren does not throw the listener away), not wired during
+      // the mount, where the button is not there yet.
       footerEl?.addEventListener('click', (event) => {
         const hit = (event.target as HTMLElement | null)?.closest?.('#pantry-scan-save');
         if (hit) void saveScan(footerEl!.parentElement ?? document.body);
       });
 
-      // Die Kamera laeuft, sobald der Koloer im Dokument steht.
+      // The camera runs as soon as the markup is in the document.
       if (videoEl) {
-        void startScan(videoEl, (code) => void handleCode(code), lifecycle.signal, facing).then((scanned) => {
+        void startScan(videoEl, (code) => void handleCode(code), lifecycle.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback'))).then((scanned) => {
           session = scanned;
           if (scanned.hasTorch && torchBtn && stage === 'scan') {
             torchBtn.hidden = false;
@@ -727,14 +737,14 @@ export async function openBarcodeScanModal(): Promise<void> {
               if (window.lucide) window.lucide.createIcons({ el: torchBtn! });
             });
           }
-          // Der Flip-Knopf: sichtbar, sobald laeuft - er wechselt die
-          // Ausrichtung, nicht die Ausstattung des Tracks.
+          // The flip button: visible once running - it switches the facing,
+          // not the track's equipment.
           if (flipBtn && stage === 'scan') {
             flipBtn.hidden = false;
             flipBtn.addEventListener('click', () => void flipCamera());
           }
         }).catch(() => {
-          // Keine Kamera (Verweigerung, kein Geraet, beleg): manuelle Eingabe.
+          // No camera (denied, none, busy): manual entry.
           showFallback(t('extensions.pantry-scan.cameraError'));
         });
       }
@@ -748,7 +758,7 @@ export async function openBarcodeScanModal(): Promise<void> {
 }
 
 // --------------------------------------------------------
-// Der Typ fuer den nativen BarcodeDetector (lib.dom kennt ihn nicht ueberall)
+// The type for the native BarcodeDetector (lib.dom does not know it everywhere)
 // --------------------------------------------------------
 
 interface BarcodeDetectorDict {

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.3] - 2026-12-28
+
+### Fixed
+- **The scan keeps decoding when the native detector throws**. The iPad safety net
+  counted empty frames and handed the scan to the bundled fallback decoder after a
+  while - but a detector that threw on every frame (video frame not ready yet, a
+  kiosk WebView's mood) slipped through that count without being counted, and the
+  fallback never took over. Thrown frames now count as empty frames too, and when
+  even the fallback decoder fails the dialog shows the manual-entry field instead
+  of dying quietly.
+- **The camera flip survives the next open, per account**. The scan settings
+  remembered the facing behind the admin-only door, so the wall tablet's member
+  account flipped the camera for the session and fell back every time the dialog
+  reopened. The door now splits by field: every member may store the facing - the
+  flip carries over - while the name template stays admin-only, refused whole for
+  a member's mixed body. The facing is stored per account
+  (`pantry_scan_facing:user:<id>`, the settings registry's personal scope), so
+  each account opens its scan with its own last flip; an install that flipped
+  before this keeps its flip as the fallback for accounts that never flipped.
+
 ## [2.105.2] - 2026-12-28
 
 ### Fixed

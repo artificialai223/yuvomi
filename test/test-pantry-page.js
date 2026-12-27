@@ -523,7 +523,7 @@ test('#3842: Rueckgaengig zeigt die Charge wieder, auch wenn die Liste im Fenste
   });
 });
 
-test('Der Scan piept: der Audio-Kontext entsteht beim Oeffnen (in der Geste), ein suspended Kontext holt den Ton nach', async () => {
+test('The scan beeps: the audio context is created on open (inside the gesture), a suspended context chases the tone', async () => {
   /** @type {any[]} */
   const tones = [];
   /** @type {any} */
@@ -557,13 +557,13 @@ test('Der Scan piept: der Audio-Kontext entsteht beim Oeffnen (in der Geste), ei
   try {
     await withPantry(FULL, async (page) => {
       await page.tap('.page-toolbar [data-action="scan-barcode"]');
-      assert.equal(page.opened.length, 1, 'der Scan-Dialog oeffnet');
-      assert.ok(ctx, 'beim Oeffnen entsteht der Audio-Kontext (in der Geste des Knopfs)');
-      assert.ok(ctx.resumeCalls >= 1, 'ein suspended Kontext wird beim Oeffnen geweckt');
+      assert.equal(page.opened.length, 1, 'the scan dialog opens');
+      assert.ok(ctx, 'opening creates the audio context (inside the button\'s gesture)');
+      assert.ok(ctx.resumeCalls >= 1, 'a suspended context is woken on open');
       const { panel } = page.openDialog();
-      await settle(20); // kein mediaDevices im Harness: startScan faellt in showFallback
-      // Der Kontext haengt sich wieder an (Unterbrechung nach dem Oeffnen):
-      // resume wird async, der Zustand kippt erst im Mikrotask danach.
+      await settle(20); // no mediaDevices in the harness: startScan falls into showFallback
+      // The context hangs on again (interruption after the open): resume is
+      // async, the state flips only in the microtask after.
       ctx.resumeCalls = 0;
       ctx.state = 'suspended';
       ctx.resume = () => {
@@ -573,12 +573,62 @@ test('Der Scan piept: der Audio-Kontext entsteht beim Oeffnen (in der Geste), ei
       /** @type {any} */ (panel.querySelector('#pantry-scan-code')).value = '5449000000996';
       /** @type {any} */ (panel.querySelector('#pantry-scan-manual-lookup')).click();
       await settle(20);
-      assert.equal(ctx.resumeCalls, 1, 'der Piep resume-t, solange der Kontext haengt');
-      assert.equal(tones.length, 1, 'der Ton feuert genau einmal');
-      assert.ok(tones[0].started, 'der Oszillator laeuft');
+      assert.equal(ctx.resumeCalls, 1, 'the beep resumes while the context hangs');
+      assert.equal(tones.length, 1, 'the tone fires exactly once');
+      assert.ok(tones[0].started, 'the oscillator runs');
     });
   } finally {
     if (previous === undefined) delete g.AudioContext;
     else g.AudioContext = previous;
+  }
+});
+
+test('When the decoder goes down the dialog shows the manual entry: a throwing native detector counts every frame - and when zxing fails too, the fallback comes', async () => {
+  // A native detector that never fires (every frame throws), and a camera
+  // for the harness: fake stream, play() on the FakeElement. zxing gets the
+  // same fake clip - no real HTMLVideoElement instance, so zxing fails at
+  // attach (ReferenceError in prepareVideoElement), and that must not stay
+  // silent.
+  const { FakeElement } = await import('./fake-dom.js');
+  FakeElement.prototype.play = () => Promise.resolve();
+  /** @type {any} */
+  class ThrowingDetector {
+    detect() { throw new Error('video not ready'); }
+  }
+  const g = /** @type {any} */ (globalThis);
+  const nav = /** @type {any} */ (globalThis.navigator);
+  const prevDetector = g.BarcodeDetector;
+  const prevMedia = nav.mediaDevices;
+  g.BarcodeDetector = ThrowingDetector;
+  Object.defineProperty(nav, 'mediaDevices', {
+    value: {
+      getUserMedia: async () => ({
+        getTracks: () => [],
+        getVideoTracks: () => [{ getCapabilities: () => ({}), applyConstraints: async () => {}, stop() {} }],
+      }),
+    },
+    configurable: true,
+    writable: true,
+  });
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      // 12 frames at real 250ms, then zxing and its failure: the dialog
+      // shows the manual entry with the manualFallback hint. settle() is
+      // setImmediate rounds - the real timer cadence needs real time.
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 4200));
+      const box = /** @type {any} */ (panel.querySelector('#pantry-scan-fallback'));
+      assert.ok(box, 'the fallback box stands in the dialog');
+      assert.equal(box.hidden, false, 'it is visible - decoder down is no silent death');
+      const text = /** @type {any} */ (panel.querySelector('.barcode-scan__fallback-text'));
+      assert.equal(text.textContent, 'extensions.pantry-scan.manualFallback');
+    });
+  } finally {
+    if (prevDetector === undefined) delete g.BarcodeDetector;
+    else g.BarcodeDetector = prevDetector;
+    if (prevMedia === undefined) delete nav.mediaDevices;
+    else nav.mediaDevices = prevMedia;
+    delete FakeElement.prototype.play;
   }
 });

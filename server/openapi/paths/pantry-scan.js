@@ -9,8 +9,10 @@ export function pantryScanPaths() {
         description: 'The name template the Pantry page "Add from Barcode" modal prefills the item '
           + 'name with, and the variables it may hold (`{brand}`, `{item}`, `{quantity}`, '
           + '`{category}`), plus the camera facing the modal opens with (`environment` or `user`). '
-          + 'Readable by every member with access to the Pantry module: the scan modal runs on the '
-          + 'Pantry page, and a member who scans reads the settings with it.',
+          + 'The template is the household\'s; the facing is the reading account\'s own - its '
+          + 'personal value when it flipped, the household row when it never did, `environment` '
+          + 'when neither is set. Readable by every member with access to the Pantry module: the '
+          + 'scan modal runs on the Pantry page, and a member who scans reads the settings with it.',
       }),
       put: withValidationRefusal(op({
         summary: 'Update pantry barcode-scan settings',
@@ -20,11 +22,16 @@ export function pantryScanPaths() {
         requestBody: jsonBody('#/components/schemas/PantryScanSettingsInput'),
         description: 'Partial: `template` and `facing` are each written only when the body carries '
           + 'them - the settings sheet sends the template, the scan modal\'s camera flip sends the '
-          + 'facing. The template is stored trimmed; a missing body, a body that is no object, a '
-          + '`template` that is not text or is longer than 200 characters and a `facing` outside '
-          + '`environment`/`user` answer 400 with `reason: \'validation\'`. An empty template stores '
-          + 'empty and reads back the default `{brand} - {item}`; the answer always names the '
-          + 'effective values.',
+          + 'facing, and the two have different scopes: the facing lands on the CALLER\'s personal '
+          + 'key (the flip survives the next open per account, the wall tablet\'s member account '
+          + 'included), the template is the household\'s. The gate splits by field: a facing-only '
+          + 'body is written by every member, while a body that carries `template` - alone or with '
+          + 'a facing - is refused with 403 unless the caller is an admin, whole rather than '
+          + 'half-written. The template is stored trimmed; a missing body, a body that is no '
+          + 'object, a `template` that is not text or is longer than 200 characters and a `facing` '
+          + 'outside `environment`/`user` answer 400 with `reason: \'validation\'`. An empty '
+          + 'template stores empty and reads back the default `{brand} - {item}`; the answer '
+          + 'always names the effective values for the caller.',
       })),
     },
     '/api/v1/pantry/scan-lookup/{code}': {
