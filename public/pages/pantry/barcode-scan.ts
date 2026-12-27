@@ -16,8 +16,17 @@
  * support, and the wall iPad's never fired. A frame without a finding is
  * no error; a camera that never delivers pixels (~3s) or a decoder that
  * cannot start reports via onDecoderDown - the dialog then shows the
- * manual entry. A 5s duplicate guard keeps the same code from firing
- * again right after being put down.
+ * manual entry. A code fires only after it appeared in three frames: a
+ * single frame's reading is a guess (glare, a reflection, a half-seen
+ * stripe), the same code across frames is a barcode, and a code that
+ * stops appearing is forgotten. A 5s duplicate guard keeps the same code
+ * from firing again right after being put down.
+ *
+ * FOCUS: the stream asks the camera for continuous autofocus, and a first
+ * sighting points the focus at the centre of the frame - field reports:
+ * the wall camera hunted focus at arm's length, the phone refocused on
+ * the background while the barcode sat centre-frame. Both are
+ * best-effort: a camera without the extended constraints keeps its focus.
  *
  * CAMERA: opens with the facing stored for the account
  * (`pantry_scan_facing:user:<id>`, default `environment` = the back camera).
@@ -279,6 +288,15 @@ const SCAN_TICK_MS = 250;
  *  declared down - a camera that never delivers must not scan in silence. */
 const FRAME_GIVE_UP = 12;
 
+/** Frames the same code must appear in before it fireS (~0.75s of holding
+ *  the barcode): one frame's reading is a guess - glare, a reflection, a
+ *  half-seen stripe - the same code across frames is a barcode. */
+const CONFIRM_HITS = 3;
+
+/** A code that stops appearing is forgotten after this long, so one stale
+ *  sighting cannot ride along into the next scan. */
+const CANDIDATE_EXPIRY_MS = 2000;
+
 /** The constraints for one facing - only the facingMode changes. */
 function cameraConstraints(facing: ScanFacing): MediaTrackConstraints {
   return {
@@ -328,6 +346,25 @@ async function startScan(
   let stopped = false;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // lib.dom knows focusMode and pointsOfInterest neither - the same cast
+  // pattern as torch. Continuous focus from the first frame, and the nudge
+  // aims the focus at the centre of the frame when a code is first seen:
+  // field reports - the wall camera hunted focus at arm's length, the
+  // phone refocused on the background while the barcode sat centre-frame.
+  // Both are best-effort: a camera without the extended constraints keeps
+  // its focus, a rejected constraint keeps the scan running.
+  const focusCaps = track.getCapabilities?.() as (MediaTrackCapabilities & { focusMode?: string[]; pointsOfInterest?: boolean }) | undefined;
+  const hasPointsOfInterest = focusCaps?.pointsOfInterest === true;
+  if (focusCaps?.focusMode?.includes('continuous') === true) {
+    const focusConstraint: { advanced: Array<MediaTrackConstraintSet & { focusMode?: string }> } = { advanced: [{ focusMode: 'continuous' }] };
+    void track.applyConstraints?.(focusConstraint as MediaTrackConstraints).catch(() => undefined);
+  }
+  const nudgeFocus = (): void => {
+    if (stopped || !hasPointsOfInterest) return;
+    const poiConstraint: { advanced: Array<MediaTrackConstraintSet & { pointsOfInterest?: Array<{ x: number; y: number }> }> } = { advanced: [{ pointsOfInterest: [{ x: 0.5, y: 0.5 }] }] };
+    void track.applyConstraints?.(poiConstraint as MediaTrackConstraints).catch(() => undefined);
+  };
+
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -373,6 +410,27 @@ async function startScan(
         onDecoderDown?.();
       }
     };
+    // Multi-frame confirmation: one frame's reading is a guess - glare, a
+    // reflection, a half-seen stripe - and the guess is what filled the
+    // blank-form lookups. The same code across CONFIRM_HITS frames is a
+    // barcode and fires; a code that stops appearing expires, so a stale
+    // one-off sighting cannot ride along into the next scan.
+    const candidates = new Map<string, { hits: number; lastSeen: number }>();
+    const noteSighting = (code: string): void => {
+      const now = Date.now();
+      for (const [stale, entry] of candidates) {
+        if (now - entry.lastSeen > CANDIDATE_EXPIRY_MS) candidates.delete(stale);
+      }
+      const entry = candidates.get(code) ?? { hits: 0, lastSeen: 0 };
+      entry.hits += 1;
+      entry.lastSeen = now;
+      candidates.set(code, entry);
+      if (entry.hits === 1) nudgeFocus(); // the barcode is centre-frame: aim the focus at it
+      if (entry.hits >= CONFIRM_HITS) {
+        candidates.clear();
+        onCode(code);
+      }
+    };
     const tick = (): void => {
       if (stopped || signal.aborted) return;
       scanTimer = setTimeout(tick, SCAN_TICK_MS);
@@ -384,7 +442,7 @@ async function startScan(
       }
       try {
         const code = reader.decode(video)?.getText();
-        if (code) onCode(code);
+        if (code) noteSighting(code);
       } catch (error) {
         // NotFoundException is the everyday case: this frame has no barcode.
         // Anything else (a frame the reader rejects, a dead canvas) counts

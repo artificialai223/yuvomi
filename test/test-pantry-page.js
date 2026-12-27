@@ -589,7 +589,7 @@ test('When the decoder goes down the dialog shows the manual entry: a camera tha
   // twelve of them (~3s at the 250ms tick) and the decoder reports down;
   // that must not stay silent.
   const { FakeElement } = await import('./fake-dom.js');
-  FakeElement.prototype.play = () => Promise.resolve();
+  /** @type {any} */ (FakeElement.prototype).play = () => Promise.resolve();
   const nav = /** @type {any} */ (globalThis.navigator);
   const prevMedia = nav.mediaDevices;
   Object.defineProperty(nav, 'mediaDevices', {
@@ -619,6 +619,121 @@ test('When the decoder goes down the dialog shows the manual entry: a camera tha
   } finally {
     if (prevMedia === undefined) delete nav.mediaDevices;
     else nav.mediaDevices = prevMedia;
-    delete FakeElement.prototype.play;
+    delete /** @type {any} */ (FakeElement.prototype).play;
+  }
+});
+
+/**
+ * A camera for the harness: fake stream, play() on the FakeElement, a track
+ * whose capabilities the test names and whose applyConstraints calls land in
+ * `calls`. The frames start blank - the test lets the video reach
+ * HAVE_CURRENT_DATA itself, like a real camera taking a moment. Returns the
+ * restore.
+ * @param {any} caps
+ * @param {any[]} calls
+ */
+async function fakeScanCamera(caps, calls) {
+  const { FakeElement } = await import('./fake-dom.js');
+  /** @type {any} */ (FakeElement.prototype).play = () => Promise.resolve();
+  const nav = /** @type {any} */ (globalThis.navigator);
+  const prevMedia = nav.mediaDevices;
+  Object.defineProperty(nav, 'mediaDevices', {
+    value: {
+      getUserMedia: async () => ({
+        getTracks: () => [],
+        getVideoTracks: () => [{ getCapabilities: () => caps, applyConstraints: async (/** @type {any} */ c) => { calls.push(c); }, stop() {} }],
+      }),
+    },
+    configurable: true,
+    writable: true,
+  });
+  return () => {
+    if (prevMedia === undefined) delete nav.mediaDevices;
+    else nav.mediaDevices = prevMedia;
+    delete /** @type {any} */ (FakeElement.prototype).play;
+  };
+}
+
+/** Lets the harness video deliver pixels, the way a real camera does once
+ *  the stream runs. @param {any} panel */
+function feedPixels(panel) {
+  const video = /** @type {any} */ (panel.querySelector('.barcode-scan__video'));
+  video.readyState = 2;
+  video.videoWidth = 640;
+  video.videoHeight = 480;
+}
+
+test('A code fires only across frames: three sightings confirm it, the focus gets its nudge, and two frames stay a guess', async () => {
+  // The confirmation (v2.105.5): one frame's reading is a guess - glare, a
+  // reflection, a half-seen stripe. The same code across three frames is a
+  // barcode. Along the way the track is asked for continuous autofocus, and
+  // the first sighting nudges the focus to the centre of the frame.
+  /** @type {any[]} */
+  const calls = [];
+  const restore = await fakeScanCamera({ focusMode: ['continuous', 'auto'], pointsOfInterest: true }, calls);
+  const g = /** @type {any} */ (globalThis);
+  g.__zxingDecode = () => ({ getText: () => '4271433322032' });
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10); // startScan ran: the stream is attached, the decoder ticks on blank frames
+      feedPixels(panel);
+      const scanStage = /** @type {any} */ (panel.querySelector('[data-scan-stage="scan"]'));
+      // First sighting at the next tick (at most 250ms away), the second
+      // 250ms after that. The fire needs the third - earliest 500ms after
+      // the first - so at 400ms the dialog is still on the camera.
+      await new Promise((done) => globalThis.setTimeout(done, 400));
+      assert.equal(scanStage.hidden, false, 'two sightings of the same code are a guess - still scanning');
+      assert.equal(calls.length, 2, 'the focus ran twice: continuous at start, the nudge on the first sighting');
+      assert.deepEqual(calls[0], { advanced: [{ focusMode: 'continuous' }] }, 'the stream asks for continuous autofocus');
+      assert.deepEqual(calls[1], { advanced: [{ pointsOfInterest: [{ x: 0.5, y: 0.5 }] }] }, 'the nudge aims at the centre of the frame');
+      // The third sighting (~750ms after the first) fires: the session
+      // stops, the dialog moves to the lookup, the form follows.
+      await new Promise((done) => globalThis.setTimeout(done, 1000));
+      assert.equal(scanStage.hidden, true, 'three frames of the same code: it is a barcode');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    restore();
+  }
+});
+
+test("A single frame's reading is a guess: the code that appears once expires - no lookup, no blank-form false positive", async () => {
+  // The false positive the confirmation kills: a frame the reader misreads
+  // once (a reflection, half a stripe) used to fire the lookup straight
+  // away. Now one sighting makes a candidate, and a candidate that stops
+  // appearing expires. The camera without the extended constraints keeps
+  // its focus - no constraint call - and a frame without a barcode is the
+  // everyday case, not a dead decoder: no give-up either.
+  /** @type {any[]} */
+  const calls = [];
+  const restore = await fakeScanCamera({}, calls);
+  const { NotFoundException } = await import('@zxing/library');
+  const g = /** @type {any} */ (globalThis);
+  let sightings = 0;
+  g.__zxingDecode = () => {
+    sightings += 1;
+    if (sightings === 1) return { getText: () => '4271433322032' };
+    throw new NotFoundException('no barcode in the frame');
+  };
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      // 14+ frames at the 250ms tick: one sighting, then nothing but empty
+      // frames. The dialog stays on the camera the whole way.
+      await new Promise((done) => globalThis.setTimeout(done, 3600));
+      assert.ok(sightings >= 10, 'the frames kept decoding');
+      assert.equal(/** @type {any} */ (panel.querySelector('[data-scan-stage="scan"]')).hidden, false, 'still scanning');
+      assert.equal(/** @type {any} */ (panel.querySelector('[data-scan-stage="progress"]')).hidden, true, 'no lookup fired');
+      assert.equal(/** @type {any} */ (panel.querySelector('#pantry-scan-fallback')).hidden, true, 'and no give-up either');
+      assert.deepEqual(calls, [], 'a camera without the extended constraints keeps its focus');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    restore();
   }
 });

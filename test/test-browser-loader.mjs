@@ -681,6 +681,25 @@ const STUBS = {
       return globalThis.__pdfjs.getDocument(...args);
     };
   `,
+  // @zxing/library: der Browser-CodeReader zeichnet VideoFrames auf ein
+  // Canvas - im Node-Kontext gibt es kein Canvas. Die Vorrats-Harnesse tauschen
+  // decode() ueber globalThis.__zxingDecode: der Hook liefert pro Frame ein
+  // Ergebnisobjekt ({ getText() }) oder wirft die hier exportierte
+  // NotFoundException (kein Barcode im Frame - der Normalfall, kein Fehler).
+  // Ohne Hook wirft jede Frame die NotFoundException, wie der echte Reader
+  // auf einem leeren Video. Sync, wie das Original: die Seite ruft decode()
+  // ohne await auf. Ein Stub, der den Specifier nennt wie er im Import steht,
+  // ohne Zwilling - bare specifier trifft stubFor() vor dem Pfad-Fallback.
+  '@zxing/library': `
+    export class NotFoundException extends Error {}
+    export class BrowserMultiFormatReader {
+      decode() {
+        const hook = globalThis.__zxingDecode;
+        if (typeof hook !== 'function') throw new NotFoundException('no barcode in the frame');
+        return hook();
+      }
+    }
+  `,
   // /shared/timezone.ts steht ebenfalls nicht hier - localStorage ist dort in
   // try/catch gekapselt, in Node faellt der ReferenceError also auf 'keine Zone'
   // zurueck, und genau das ist das Verhalten ohne Einstellung.

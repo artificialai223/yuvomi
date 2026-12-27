@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.5] - 2026-12-28
+
+### Fixed
+- **The scan confirms a barcode across frames before it looks it up**. A single
+  frame's reading is a guess - glare, a reflection, a half-seen stripe - and a
+  guess used to open the lookup straight away, filling the confirm form with
+  blank fields. A code now has to appear in three frames (about three quarters
+  of a second of holding it) before it fires; a code that stops appearing is
+  forgotten after two seconds, so a stale one-off sighting cannot ride along
+  into the next scan.
+- **The camera focuses on the barcode, not on the background**. The stream asks
+  the camera for continuous autofocus, and the first sighting aims the focus at
+  the centre of the frame: the wall camera hunted focus at arm's length and the
+  phone refocused on the background while the barcode sat centre-frame. Both are
+  best-effort - a camera without the extended constraints keeps its focus.
+
 ## [2.105.4] - 2026-12-28
 
 ### Changed

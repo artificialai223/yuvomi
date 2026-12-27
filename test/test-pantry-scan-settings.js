@@ -19,6 +19,7 @@ process.env.DB_PATH = ':memory:';
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+// @ts-expect-error express 5 ships no type declarations (TS7016)
 import express from 'express';
 
 const dbmod = await import('../server/db.js');
@@ -42,7 +43,7 @@ let asUser = MEMBER;
 const app = express();
 app.use(express.json({ limit: '10mb' }));
 app.use(defaultEmptyBody);
-app.use((req, _res, next) => {
+app.use((/** @type {any} */ req, /** @type {any} */ _res, /** @type {any} */ next) => {
   req.authUserId = asUser;
   req.authRole = db.prepare('SELECT role FROM users WHERE id = ?').get(asUser).role;
   req.session = { userId: asUser, role: req.authRole };
@@ -56,7 +57,7 @@ const baseUrl = await new Promise((r) => server.on('listening', () => r(`http://
 test.after(() => server.close());
 
 const PATH = '/api/v1/pantry/scan-settings';
-const call = async (/** @type {string} */ method, /** @type {any} */ body) => {
+const call = async (/** @type {string} */ method, /** @type {any} */ body = undefined) => {
   const res = await fetch(`${baseUrl}${PATH}`, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,

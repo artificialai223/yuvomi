@@ -1,6 +1,6 @@
-<!-- version: 2.105.4 -->
-The barcode scan no longer leans on the browser's native barcode detector. The handover from the native detector to the bundled engine re-attached the camera stream to the already-running video and waited for a playing event that never came: the phone stopped scanning after three seconds with an error toast, and the wall iPad - with no native detector at all - showed the camera but decoded nothing. Every frame is decoded by the bundled zxing engine on every platform now, on the scan's own frame timer, covering every 1D and 2D format it knows. A camera that never delivers pixels still reports after about three seconds, and the dialog offers the manual-entry field.
+<!-- version: 2.105.5 -->
+The barcode scan is steadier in the hand. A code now has to appear in three video frames - about three quarters of a second of holding it - before the scan looks it up: a single frame's reading is a guess, and a guess used to open the confirm form with blank fields. And the camera asks for continuous autofocus, aiming the focus at the centre of the frame when a barcode first appears - no more hunting focus at arm's length, no more refocusing on the background while the barcode sat centre-frame. A code that stops appearing is forgotten after two seconds.
 
 There is nothing to prepare for this update, and the database keeps its structure.
 
-Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.4
+Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.5

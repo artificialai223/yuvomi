@@ -88,7 +88,12 @@ function writeTemplate(template) {
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).run(TEMPLATE_KEY, template);
 }
 
-/** The personal key of an account's facing; the settings registry's shape. */
+/**
+ * The personal key of an account's facing; the settings registry's shape.
+ * The routes behind session auth always carry an id; `null` (writeFacing's
+ * shape) reads as 0, the same the Number() below has always made of it.
+ * @param {number | string | null} userId
+ */
 function facingKey(userId) {
   return `${FACING_KEY}:user:${Number(userId)}`;
 }
