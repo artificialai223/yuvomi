@@ -651,6 +651,7 @@ test('The session log rides to the server: the decoder-down give-up flushes the 
       assert.ok(names.includes('open'), 'the session starts with the open');
       assert.ok(names.includes('camera'), 'the track settings ride along');
       assert.ok(names.includes('decoder-ready'), 'the decoder got up before it went down');
+      assert.ok(names.includes('capture-ok'), 'the capture pixel check found the frame before decoding');
       assert.ok(names.includes('decode-throw'), 'a rejected frame was sampled');
       assert.ok(names.filter((/** @type {string} */ e) => e === 'decode-throw').length <= 2, 'the throws are deduped samples, not a stream');
       assert.ok(names.includes('giveup'), 'the give-up is the last word');
@@ -724,7 +725,7 @@ test('A code fires only across frames: three sightings confirm it, the focus get
       await new Promise((done) => globalThis.setTimeout(done, 250));
       assert.equal(scanStage.hidden, false, 'two sightings of the same code are a guess - still scanning');
       // Two constraint calls so far: the continuous autofocus at the start.
-      // (The merged tune lands ~1.5s in - the code fires long before.)
+      // (The merged tune lands ~2.25s in - the code fires long before.)
       assert.ok(calls.length >= 1, 'the focus ran at least once: continuous at start');
       assert.deepEqual(calls[0], { advanced: [{ focusMode: 'continuous' }] }, 'the stream asks for continuous autofocus');
       // The third sighting (~375ms after the first) fires: the session
@@ -743,7 +744,7 @@ test('A code fires only across frames: three sightings confirm it, the focus get
 
 test('The camera is tuned once the stream runs: one merged call asks for everything the track supports', async () => {
   // The tune (v2.105.6): the constraints only stick once the track runs
-  // (html5-qrcode #820), so ~1.5s after the stream starts ONE merged call
+  // (html5-qrcode #820), so ~2.25s after the stream starts ONE merged call
   // asks for what the capabilities name - continuous focus, a zoom within
   // 2x, the focus distance, the frame rate, the native resolution.
   /** @type {any[]} */
@@ -758,7 +759,7 @@ test('The camera is tuned once the stream runs: one merged call asks for everyth
   }, calls);
   const g = /** @type {any} */ (globalThis);
   // A frame the reader rejects: a throw (unlike a blank '' frame it counts
-  // toward the give-up) - 2s of ticks stay under the 24, the decoder runs
+  // toward the give-up) - 3s of ticks stay under the 24, the decoder runs
   // on and the tune lands.
   g.__zxingDecode = () => { throw new Error('no barcode'); };
   try {
@@ -767,8 +768,8 @@ test('The camera is tuned once the stream runs: one merged call asks for everyth
       const { panel } = page.openDialog();
       await settle(10);
       feedPixels(panel);
-      // The tune lands ~1.5s after the stream starts; at 2s it has.
-      await new Promise((done) => globalThis.setTimeout(done, 2000));
+      // The tune lands ~2.25s after the stream starts; at 3s it has.
+      await new Promise((done) => globalThis.setTimeout(done, 3000));
       const tune = calls.find((/** @type {any} */ c) => c.advanced && c.advanced[0] && c.advanced[0].zoom !== undefined);
       assert.ok(tune, 'the tune landed: a merged call carrying the zoom');
       assert.deepEqual(tune.advanced[0], {
@@ -781,6 +782,62 @@ test('The camera is tuned once the stream runs: one merged call asks for everyth
       assert.equal(tune.height.ideal, 1080, 'and with it');
     });
   } finally {
+    delete g.__zxingDecode;
+    restore();
+  }
+});
+
+test('WebKit capabilities: zoom and focusDistance are plain numbers there, not only ranges - the tune reads both shapes', async () => {
+  const { tuneConstraints } = await import('../public/pages/pantry/barcode-scan.ts');
+  assert.deepEqual(tuneConstraints({ zoom: 4, focusDistance: 0.5, frameRate: 30 }), {
+    frameRate: { ideal: 30 },
+    advanced: [{ zoom: 2, focusDistance: 0.5 }],
+  }, 'the numeric zoom maximum is clamped at 2x and the numeric focus distance is used');
+  assert.deepEqual(tuneConstraints({ focusMode: ['continuous', 'auto'], zoom: { min: 1, max: 5 }, focusDistance: { min: 1, max: 10 } }), {
+    advanced: [{ focusMode: 'continuous', zoom: 2, focusDistance: 1 }],
+  }, 'the Chrome range shape keeps working');
+  assert.equal(tuneConstraints({}), null, 'nothing named: no call at all');
+});
+
+test('A blank capture is measurable: sampledLumaRange tells a dead canvas from a camera frame', async () => {
+  const { sampledLumaRange } = await import('../public/pages/pantry/barcode-scan.ts');
+  const blank = { width: 4, height: 4, data: new Uint8ClampedArray(4 * 4 * 4) };
+  assert.deepEqual(sampledLumaRange(blank), { min: 0, max: 0 }, 'transparent black is a blank frame');
+  const flat = { width: 4, height: 4, data: new Uint8ClampedArray(4 * 4 * 4).fill(120) };
+  assert.deepEqual(sampledLumaRange(flat), { min: 120, max: 120 }, 'one flat colour has no signal either');
+  const frame = { width: 4, height: 4, data: new Uint8ClampedArray(4 * 4 * 4) };
+  for (let i = 0; i < frame.data.length; i += 4) {
+    frame.data[i] = frame.data[i + 1] = frame.data[i + 2] = 230;
+    frame.data[i + 3] = 255;
+  }
+  frame.data[0] = frame.data[1] = frame.data[2] = 20;
+  const range = sampledLumaRange(frame);
+  assert.ok(range.max - range.min > 100, 'a frame with dark and bright pixels carries a range');
+});
+
+test('A dead capture canvas switches strategy: three blank reads rotate the capture and the first real frame locks it', async () => {
+  /** @type {any[]} */
+  const calls = [];
+  const restore = await fakeScanCamera({}, calls);
+  const g = /** @type {any} */ (globalThis);
+  g.__fakeCanvasBlank = 3; // the plain strategy reads blank three frames in a row
+  g.__zxingDecode = () => '';
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      await new Promise((done) => globalThis.setTimeout(done, 700));
+      panel.querySelector('#pantry-scan-diag')?.click();
+      await new Promise((done) => globalThis.setTimeout(done, 300));
+      const stats = /** @type {any} */ (panel.querySelector('#pantry-scan-diag-stats')).textContent;
+      assert.match(stats, /px 20-230 redraw/, `the capture rotated to the next strategy and locked it (${stats})`);
+      const fallback = /** @type {any} */ (panel.querySelector('#pantry-scan-fallback'));
+      assert.equal(fallback.hidden, true, 'a switched capture that found pixels never trips the give-up');
+    });
+  } finally {
+    delete g.__fakeCanvasBlank;
     delete g.__zxingDecode;
     restore();
   }

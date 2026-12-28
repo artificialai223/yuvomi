@@ -400,16 +400,139 @@ function cameraConstraints(facing: ScanFacing): MediaTrackConstraints {
   };
 }
 
-/** How long after the first real frame the camera is tuned: WebKit applies
- *  the extended constraints once the stream runs, not when they are asked
- *  for, and asking before that is asking the defaults (html5-qrcode #820). */
-const TUNE_DELAY_MS = 1500;
+/** How long after the decoder starts the camera is tuned: WebKit applies the
+ *  extended constraints only once the stream has fully started - asking at
+ *  1.5s can land before the camera is ready (html5-qrcode #820, where the
+ *  working recipe sleeps 2.25s before applying zoom/focusDistance). */
+const TUNE_DELAY_MS = 2250;
 
 /** The reader options: the EAN/UPC symbologies a pantry item wears (EAN-13,
  *  EAN-8, UPC-A, UPC-E, ISBN) and try-harder on - the tilted, hand-held,
  *  downscaled frame is the field case, and the C++ engine pays for the extra
  *  scan rows in single-digit milliseconds. */
 const READ_OPTIONS: ReaderOptions = { formats: ['EANUPC'], tryHarder: true };
+
+/** The capabilities the tune reads. WebKit reports zoom (and focusDistance)
+ *  as a plain number - the maximum - while Chrome reports a {min,max} range;
+ *  the field iPad exposes zoom as the number (getSettings reports zoom 1). */
+export interface ScanTrackCapabilities {
+  focusMode?: string[];
+  pointsOfInterest?: boolean;
+  torch?: boolean;
+  zoom?: number | { min?: number; max?: number };
+  focusDistance?: number | { min?: number; max?: number };
+  frameRate?: number;
+  width?: number;
+  height?: number;
+}
+
+/** The track surface the scan reads. lib.dom knows torch, focusMode, zoom
+ *  and pointsOfInterest in neither capabilities nor settings, so the shape is
+ *  declared here instead of intersecting with MediaStreamTrack (which would
+ *  keep the narrower lib.dom signature). */
+export type ScanTrack = Omit<MediaStreamTrack, 'getCapabilities' | 'getSettings'> & {
+  getCapabilities?: () => ScanTrackCapabilities;
+  getSettings?: () => MediaTrackSettings & { focusMode?: string; zoom?: number };
+};
+
+/**
+ * The one merged constraint call the tune sends. Null when the track names
+ * nothing to tune - the defaults already stand. Zoom is clamped at 2x: the
+ * wall iPad holds a barcode at arm's length and the digital zoom is the
+ * field fix that made the html5-qrcode iPhone cases decode; focus distance
+ * goes to the closest the track supports.
+ */
+export function tuneConstraints(caps: ScanTrackCapabilities): MediaTrackConstraints | null {
+  const set: MediaTrackConstraintSet = {};
+  const advanced: MediaTrackConstraintSet & { focusMode?: string; focusDistance?: number; zoom?: number } = {};
+  if (caps.focusMode?.includes('continuous') === true) advanced.focusMode = 'continuous';
+  const zoomMax = typeof caps.zoom === 'number' ? caps.zoom : caps.zoom?.max;
+  if (typeof zoomMax === 'number' && zoomMax > 1) advanced.zoom = Math.min(2, zoomMax);
+  const focusMin = typeof caps.focusDistance === 'number'
+    ? Math.min(1, caps.focusDistance)
+    : caps.focusDistance?.min;
+  if (typeof focusMin === 'number') advanced.focusDistance = focusMin;
+  if (typeof caps.frameRate === 'number') set.frameRate = { ideal: caps.frameRate };
+  if (typeof caps.width === 'number' && caps.width > 0) set.width = { ideal: caps.width };
+  if (typeof caps.height === 'number' && caps.height > 0) set.height = { ideal: caps.height };
+  if (advanced.focusMode === undefined && advanced.zoom === undefined && advanced.focusDistance === undefined
+    && set.frameRate === undefined && set.width === undefined && set.height === undefined) {
+    return null;
+  }
+  return { ...set, ...(Object.keys(advanced).length > 0 ? { advanced: [advanced] } : {}) };
+}
+
+/** The capture strategies tried in order while the pixels read blank. */
+type CaptureMode = 'plain' | 'redraw' | 'attached' | 'cpu';
+const CAPTURE_MODES: readonly CaptureMode[] = ['plain', 'redraw', 'attached', 'cpu'];
+
+/** A frame whose sampled luminance range is below this has no signal at all
+ *  (every pixel identical - a dead readback or a blank canvas); a camera
+ *  frame always carries some contrast. */
+const BLANK_RANGE = 8;
+
+/** Consecutive blank frames before the capture switches strategy - one dark
+ *  start-up frame must not condemn a working canvas. */
+const BLANK_SWITCH_FRAMES = 3;
+
+/** Blank captured frames before the decoder gives up and the manual entry
+ *  takes over (~10s at SCAN_TICK_MS). Generous against a dark camera start:
+ *  the strategies keep rotating until a real frame arrives, and only a canvas
+ *  that never paints in any mode reaches this. */
+const BLANK_CAPTURE_GIVE_UP = 80;
+
+interface FrameCapture {
+  mode: CaptureMode;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  attached: boolean;
+}
+
+/**
+ * A capture canvas for one mode. The plain default context is the baseline:
+ * the readback-optimised context (willReadFrequently, Safari 18+) is new and
+ * a CPU-backed canvas skipping video frames is the open suspect on the wall
+ * iPad. redraw covers WebKit #153588 (the first drawImage(video) after start
+ * can paint nothing); attached covers a detached canvas never receiving video
+ * pixels; cpu keeps the readback-optimised path as the last resort.
+ */
+function createFrameCapture(mode: CaptureMode, video: HTMLVideoElement): FrameCapture | null {
+  const canvas = document.createElement('canvas');
+  if (mode === 'attached') {
+    canvas.style.cssText = 'position:fixed;left:-10000px;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    (video.parentElement ?? document.body).appendChild(canvas);
+  }
+  const ctx = mode === 'cpu'
+    ? canvas.getContext('2d', { willReadFrequently: true })
+    : canvas.getContext('2d');
+  if (!ctx) {
+    if (mode === 'attached') canvas.remove();
+    return null;
+  }
+  return { mode, canvas, ctx, attached: mode === 'attached' };
+}
+
+/**
+ * Min/max luminance over a ~4096-pixel sample of an RGBA frame. Both equal is
+ * a blank capture (all zero - transparent black from a dead canvas - or one
+ * flat colour); a real camera frame spans a range. The field log carries the
+ * pair so a frame the decoder rejects can be told apart from a frame it never
+ * got.
+ */
+export function sampledLumaRange(image: { width: number; height: number; data: ArrayLike<number> }): { min: number; max: number } {
+  const data = image.data;
+  const pixels = image.width * image.height;
+  if (pixels <= 0 || data.length < pixels * 4) return { min: 0, max: 0 };
+  const stride = Math.max(1, Math.floor(pixels / 4096)) * 4;
+  let min = 255;
+  let max = 0;
+  for (let i = 0; i < pixels * 4; i += stride) {
+    const luma = (306 * (data[i] ?? 0) + 601 * (data[i + 1] ?? 0) + 117 * (data[i + 2] ?? 0) + 512) >> 10;
+    if (luma < min) min = luma;
+    if (luma > max) max = luma;
+  }
+  return { min, max };
+}
 
 /** Diagnostics state the tick counts feed, read by the field panel. */
 export interface ScanDiagnostics {
@@ -421,14 +544,24 @@ export interface ScanDiagnostics {
    *  every row of the frame, and the number says whether a tick fits the
    *  cadence or the decoder is the bottleneck. */
   lastDecodeMs: number;
+  /** The capture strategy currently feeding the decoder - empty until the
+   *  first frame. Named in the field panel and the session log. */
+  captureMode: string;
+  /** Sampled luminance range of the last captured frame; both equal is a
+   *  blank readback (a canvas problem), not a soft barcode. */
+  pixelMin: number;
+  pixelMax: number;
 }
 
 export interface ScanSession {
   stop: () => void;
   setTorch: (on: boolean) => void;
   hasTorch: boolean;
-  readonly track: MediaStreamTrack;
+  readonly track: ScanTrack;
   readonly diagnostics: ScanDiagnostics;
+  /** The canvas the decoder reads its pixels from, for the field panel - the
+   *  panel shows this exact frame, not a separate video copy. */
+  readonly frameCanvas: HTMLCanvasElement | null;
 }
 
 /**
@@ -464,13 +597,9 @@ async function startScan(
   await video.play().catch(() => undefined);
 
   // lib.dom knows torch neither in the capabilities nor the constraint set:
-  // the reads go through casts at the call site, not through the intersection
-  // on the track (only shadows the signature).
-  const track = stream.getVideoTracks()[0] as MediaStreamTrack & {
-    getCapabilities?: () => MediaTrackCapabilities;
-    applyConstraints?: (c: MediaTrackConstraints) => Promise<void>;
-  };
-  const hasTorch = Boolean((track.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined)?.torch);
+  // the reads go through the ScanTrack shape at the call site.
+  const track = stream.getVideoTracks()[0] as unknown as ScanTrack;
+  const hasTorch = Boolean(track.getCapabilities?.()?.torch);
   // What the camera actually runs with - the settings are the track's own
   // answer: the real resolution and frame rate, the facing it picked, the
   // device behind it. The field report starts here.
@@ -479,7 +608,12 @@ async function startScan(
   let stopped = false;
   let scanTimer: ReturnType<typeof setTimeout> | undefined;
   let tuneTimer: ReturnType<typeof setTimeout> | undefined;
-  const diagnostics: ScanDiagnostics = { ticks: 0, frames: 0, findings: 0, lastCode: '', lastDecodeMs: 0 };
+  let tuneSettingsTimer: ReturnType<typeof setTimeout> | undefined;
+  let capture: FrameCapture | null = null;
+  let releaseCapture: (() => void) | undefined;
+  const diagnostics: ScanDiagnostics = {
+    ticks: 0, frames: 0, findings: 0, lastCode: '', lastDecodeMs: 0, captureMode: '', pixelMin: 0, pixelMax: 0,
+  };
 
   // The extended constraints - the camera's whole toolkit - go out in ONE
   // merged call, but only once the stream has run for a moment: WebKit
@@ -489,29 +623,38 @@ async function startScan(
   // without the extended constraints keeps its defaults.
   const tuneTrack = (): void => {
     if (stopped) return;
-    const caps = (track.getCapabilities?.() ?? {}) as MediaTrackCapabilities & {
-      focusMode?: string[];
-      zoom?: { min: number; max: number };
-      focusDistance?: { min: number; max: number };
-      frameRate?: number;
-      width?: number;
-      height?: number;
-    };
-    const set: MediaTrackConstraintSet = {};
-    const advanced: MediaTrackConstraintSet & { focusMode?: string; focusDistance?: number; zoom?: number } = {};
-    if (caps.focusMode?.includes('continuous') === true) advanced.focusMode = 'continuous';
-    if (typeof caps.zoom?.max === 'number' && caps.zoom.max > 1) advanced.zoom = Math.min(2, caps.zoom.max);
-    if (typeof caps.focusDistance?.min === 'number' && caps.focusDistance.max >= caps.focusDistance.min) advanced.focusDistance = caps.focusDistance.min;
-    if (typeof caps.frameRate === 'number') set.frameRate = { ideal: caps.frameRate };
-    // The resolution: the track's own native size when it declares one,
-    // otherwise the 1080p ideal the constraints already asked for.
-    if (typeof caps.width === 'number' && caps.width > 0) set.width = { ideal: caps.width };
-    if (typeof caps.height === 'number' && caps.height > 0) set.height = { ideal: caps.height };
-    if (advanced.focusMode === undefined && advanced.zoom === undefined && advanced.focusDistance === undefined
-      && set.frameRate === undefined && set.width === undefined && set.height === undefined) {
-      return; // the track says nothing: the defaults already stand
-    }
-    void track.applyConstraints?.({ ...set, ...(Object.keys(advanced).length > 0 ? { advanced: [advanced] } : {}) } as MediaTrackConstraints)
+    const caps = track.getCapabilities?.() ?? {};
+    const constraints = tuneConstraints(caps);
+    if (!constraints) return; // the track says nothing: the defaults already stand
+    // The log keeps the capabilities and what was asked of them: a zoom cap
+    // read as a range where WebKit reports a number is a silent no-op, and
+    // the next field log has to show whether the tune landed.
+    diag?.note('tune', {
+      caps: {
+        focusMode: caps.focusMode ?? null,
+        zoom: caps.zoom ?? null,
+        focusDistance: caps.focusDistance ?? null,
+        frameRate: caps.frameRate ?? null,
+        width: caps.width ?? null,
+        height: caps.height ?? null,
+      },
+      constraints,
+    });
+    void track.applyConstraints?.(constraints)
+      .then(() => {
+        if (stopped) return;
+        tuneSettingsTimer = setTimeout(() => {
+          if (stopped) return;
+          const s = track.getSettings?.();
+          diag?.note('tune-settings', {
+            width: s?.width ?? null,
+            height: s?.height ?? null,
+            frameRate: s?.frameRate ?? null,
+            zoom: s?.zoom ?? null,
+            focusMode: s?.focusMode ?? null,
+          });
+        }, 500);
+      })
       .catch(() => undefined);
   };
 
@@ -522,7 +665,7 @@ async function startScan(
   // phone refocused on the background while the barcode sat centre-frame.
   // Both are best-effort: a camera without the extended constraints keeps
   // its focus, a rejected constraint keeps the scan running.
-  const focusCaps = track.getCapabilities?.() as (MediaTrackCapabilities & { focusMode?: string[]; pointsOfInterest?: boolean }) | undefined;
+  const focusCaps = track.getCapabilities?.();
   const hasPointsOfInterest = focusCaps?.pointsOfInterest === true;
   if (focusCaps?.focusMode?.includes('continuous') === true) {
     const focusConstraint: { advanced: Array<MediaTrackConstraintSet & { focusMode?: string }> } = { advanced: [{ focusMode: 'continuous' }] };
@@ -539,6 +682,9 @@ async function startScan(
     stopped = true;
     if (scanTimer) clearTimeout(scanTimer);
     if (tuneTimer) clearTimeout(tuneTimer);
+    if (tuneSettingsTimer) clearTimeout(tuneSettingsTimer);
+    releaseCapture?.();
+    releaseCapture = undefined;
     stream.getTracks().forEach((item) => item.stop());
     video.srcObject = null;
   };
@@ -592,18 +738,11 @@ async function startScan(
     const reader = readerApi;
     if (!reader) return;
     if (stopped || signal.aborted) return;
-    // The frame goes through this canvas: the video's size, resized when a
-    // late constraint changes it - a stale canvas decodes the wrong rectangle
-    // forever. willReadFrequently keeps getImageData off the GPU readback:
-    // reading a 1080p frame every tick is the hot path.
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) {
-      diag?.note('canvas-error');
-      diag?.flush('decoder-down');
-      onDecoderDown?.();
-      return;
-    }
+    // The frame goes through a capture canvas the video's size, resized when
+    // a late constraint changes it - a stale canvas decodes the wrong
+    // rectangle forever. The strategy is picked from the pixels themselves:
+    // a blank readback switches to the next capture mode, the first real
+    // frame locks the winning mode in (see createFrameCapture for the modes).
     let canvasWidth = 0;
     let canvasHeight = 0;
     let decodeInFlight = false;
@@ -611,14 +750,62 @@ async function startScan(
     let reportedDown = false;
     let firstFrame = false;
     let firstDecodeDone = false;
+    let captureLocked = false;
+    let captureFailed = false;
+    let blankCaptureFrames = 0;
+    let blankCaptureTotal = 0;
+    let captureModeIndex = 0;
+    const dropCapture = (): void => {
+      if (!capture) return;
+      if (capture.attached) capture.canvas.remove();
+      capture.canvas.width = 0;
+      capture.canvas.height = 0;
+      capture = null;
+    };
+    releaseCapture = dropCapture;
+    const ensureCapture = (): FrameCapture | null => {
+      if (capture) return capture;
+      // Try every strategy from the current index (wrapping) so a failed
+      // context in one mode cannot strand the scan before the next mode.
+      for (let tried = 0; tried < CAPTURE_MODES.length; tried += 1) {
+        const next = createFrameCapture(CAPTURE_MODES[captureModeIndex]!, video);
+        if (next) {
+          capture = next;
+          diagnostics.captureMode = next.mode;
+          diag?.note('capture', { mode: next.mode });
+          return next;
+        }
+        captureModeIndex = (captureModeIndex + 1) % CAPTURE_MODES.length;
+      }
+      return null;
+    };
+    const sizeCapture = (active: FrameCapture): void => {
+      if (active.canvas.width !== canvasWidth) active.canvas.width = canvasWidth;
+      if (active.canvas.height !== canvasHeight) active.canvas.height = canvasHeight;
+    };
+    const readCapture = (active: FrameCapture): ImageData => {
+      active.ctx.drawImage(video, 0, 0, canvasWidth, canvasHeight);
+      if (active.mode === 'redraw') active.ctx.drawImage(video, 0, 0, canvasWidth, canvasHeight);
+      return active.ctx.getImageData(0, 0, canvasWidth, canvasHeight);
+    };
+    const rotateCapture = (active: FrameCapture, min: number, max: number): FrameCapture | null => {
+      const from = active.mode;
+      dropCapture();
+      captureModeIndex = (captureModeIndex + 1) % CAPTURE_MODES.length;
+      const next = ensureCapture();
+      if (next) diag?.note('capture-switch', { from, to: next.mode, min, max });
+      return next;
+    };
+    const giveUp = (detail: Record<string, unknown>): void => {
+      if (reportedDown) return;
+      reportedDown = true;
+      diag?.note('giveup', detail);
+      diag?.flush('decoder-down');
+      onDecoderDown?.();
+    };
     const noteBlankFrame = (): void => {
       blankFrames += 1;
-      if (blankFrames >= FRAME_GIVE_UP && !reportedDown) {
-        reportedDown = true;
-        diag?.note('giveup', { blankFrames });
-        diag?.flush('decoder-down');
-        onDecoderDown?.();
-      }
+      if (blankFrames >= FRAME_GIVE_UP) giveUp({ blankFrames });
     };
     // Multi-frame confirmation: one frame's reading is a guess - glare, a
     // reflection, a half-seen stripe - and the guess is what filled the
@@ -647,7 +834,7 @@ async function startScan(
       }
     };
     const tick = (): void => {
-      if (stopped || signal.aborted) return;
+      if (stopped || signal.aborted || captureFailed) return;
       scanTimer = setTimeout(tick, SCAN_TICK_MS);
       diagnostics.ticks += 1;
       // readyState >= 2 (HAVE_CURRENT_DATA) and both dimensions are the two
@@ -666,12 +853,10 @@ async function startScan(
       // A constraint that lands late (the tune's, or the camera's own
       // switch) changes the dimensions under the canvas - a stale canvas
       // decodes the wrong rectangle forever. Resizing is cheap; a wrong
-      // frame is not.
+      // frame is not (sizeCapture applies it to whichever capture is active).
       if (video.videoWidth !== canvasWidth || video.videoHeight !== canvasHeight) {
         canvasWidth = video.videoWidth;
         canvasHeight = video.videoHeight;
-        canvas.width = canvasWidth;
-        canvas.height = canvasHeight;
       }
       // The previous frame still decoding: the skip keeps one decode in
       // flight, so a slow frame delays the next attempt instead of stacking.
@@ -681,15 +866,68 @@ async function startScan(
       const decodeStartedAt = performance.now();
       void (async () => {
         try {
-          ctx.drawImage(video, 0, 0, canvasWidth, canvasHeight);
-          const results = await reader.readBarcodes(ctx.getImageData(0, 0, canvasWidth, canvasHeight), READ_OPTIONS);
+          let active = ensureCapture();
+          if (!active) {
+            captureFailed = true;
+            diag?.note('canvas-error');
+            giveUp({ canvas: true });
+            return;
+          }
+          sizeCapture(active);
+          let image = readCapture(active);
+          let range = sampledLumaRange(image);
+          // A blank frame is a dead capture, not a soft barcode: after a few
+          // blank frames in a row the capture rotates to the next strategy
+          // and reads once more in the same tick. The strategies cycle (a
+          // dark start must not park the scan on the one broken mode) and the
+          // first real frame locks the winning strategy in.
+          if (!captureLocked) {
+            if (range.max - range.min >= BLANK_RANGE) {
+              captureLocked = true;
+              blankCaptureFrames = 0;
+              diag?.note('capture-ok', { mode: active.mode, min: range.min, max: range.max, frames: diagnostics.frames });
+            } else {
+              blankCaptureFrames += 1;
+              blankCaptureTotal += 1;
+              if (blankCaptureTotal >= BLANK_CAPTURE_GIVE_UP) {
+                giveUp({ blankFrames: blankCaptureTotal, captureMode: active.mode });
+                return;
+              }
+              if (blankCaptureFrames >= BLANK_SWITCH_FRAMES) {
+                blankCaptureFrames = 0;
+                const switched = rotateCapture(active, range.min, range.max);
+                if (!switched) {
+                  captureFailed = true;
+                  diag?.note('canvas-error');
+                  giveUp({ canvas: true });
+                  return;
+                }
+                active = switched;
+                sizeCapture(active);
+                image = readCapture(active);
+                range = sampledLumaRange(image);
+                if (range.max - range.min >= BLANK_RANGE) {
+                  captureLocked = true;
+                  diag?.note('capture-ok', { mode: active.mode, min: range.min, max: range.max, frames: diagnostics.frames });
+                }
+              }
+            }
+          }
+          diagnostics.captureMode = active.mode;
+          diagnostics.pixelMin = range.min;
+          diagnostics.pixelMax = range.max;
+          const results = await reader.readBarcodes(image, READ_OPTIONS);
           diagnostics.lastDecodeMs = Math.round(performance.now() - decodeStartedAt);
           if (!firstDecodeDone) {
             firstDecodeDone = true;
-            diag?.note('decode-first', { ms: diagnostics.lastDecodeMs, w: canvasWidth, h: canvasHeight, hits: results.length });
+            diag?.note('decode-first', {
+              ms: diagnostics.lastDecodeMs, w: canvasWidth, h: canvasHeight, hits: results.length,
+              mode: active.mode, px: [range.min, range.max],
+            });
           }
           const code = results[0]?.text;
           if (code) {
+            captureLocked = true;
             diagnostics.findings += 1;
             diagnostics.lastCode = code;
             noteSighting(code);
@@ -714,7 +952,14 @@ async function startScan(
   };
   void startDecoder();
 
-  return { stop, setTorch, hasTorch, track, diagnostics };
+  return {
+    stop,
+    setTorch,
+    hasTorch,
+    track,
+    diagnostics,
+    get frameCanvas() { return capture?.canvas ?? null; },
+  };
 }
 
 // --------------------------------------------------------
@@ -886,12 +1131,11 @@ export async function openBarcodeScanModal(): Promise<void> {
   }
 
   // --- The field panel: a kiosk cannot open a console -------------------------
-  // The button on the camera box opens this panel: the frame as the decoder
-  // sees it (a canvas copy of the video), the track's live settings and the
-  // tick counters. The frame is a mirror, never the decode path - the
-  // decoder keeps drawing into its own canvas - so a dark or frozen panel
-  // says the pixels never arrived, a sharp one says they did and the bars
-  // are simply soft.
+  // The button on the camera box opens this panel: the decoder's own frame
+  // (its capture canvas, the exact pixels handed to zxing), the track's live
+  // settings and the counters. A blank panel while the preview shows the
+  // camera is a dead canvas readback; a sharp panel with findings 0 is the
+  // decoder's verdict on the picture; a blurry one is the camera.
   const DIAG_REFRESH_MS = 250;
   let diagOpen = false;
   let diagTimer: ReturnType<typeof setTimeout> | undefined;
@@ -906,17 +1150,24 @@ export async function openBarcodeScanModal(): Promise<void> {
     if (w && h) {
       if (diagCanvas.width !== w) diagCanvas.width = w;
       if (diagCanvas.height !== h) diagCanvas.height = h;
-      diagCanvas.getContext('2d')?.drawImage(videoEl, 0, 0, w, h);
+      const decodeFrame = session?.frameCanvas;
+      const source = decodeFrame && decodeFrame.width === w && decodeFrame.height === h ? decodeFrame : videoEl;
+      diagCanvas.getContext('2d')?.drawImage(source, 0, 0, w, h);
     }
-    if (diagStats) diagStats.textContent = `ticks ${session?.diagnostics.ticks ?? 0} | frames ${session?.diagnostics.frames ?? 0} | findings ${session?.diagnostics.findings ?? 0}${session?.diagnostics.lastCode ? ` | last ${session.diagnostics.lastCode}` : ''}${session?.diagnostics.frames ? ` | decode ${session.diagnostics.lastDecodeMs}ms` : ''}`;
+    if (diagStats) {
+      const d = session?.diagnostics;
+      const capture = d && d.frames ? ` | px ${d.pixelMin}-${d.pixelMax} ${d.captureMode}` : '';
+      diagStats.textContent = `ticks ${d?.ticks ?? 0} | frames ${d?.frames ?? 0} | findings ${d?.findings ?? 0}${d?.lastCode ? ` | last ${d.lastCode}` : ''}${d?.frames ? ` | decode ${d.lastDecodeMs}ms` : ''}${capture}`;
+    }
     if (diagSettings) {
-      const caps = (session?.track.getCapabilities?.() ?? {}) as MediaTrackCapabilities & { focusMode?: string[] };
-      const s = session?.track.getSettings?.() as (MediaTrackSettings & { focusMode?: string }) | undefined;
+      const caps = session?.track.getCapabilities?.();
+      const s = session?.track.getSettings?.();
       diagSettings.textContent = [
         `${s?.width ?? '?'}x${s?.height ?? '?'}`,
         `${Math.round(s?.frameRate ?? 0)}fps`,
+        `zoom ${s?.zoom ?? '?'}`,
         `focus ${s?.focusMode ?? '?'}`,
-        caps.focusMode?.includes('continuous') ? 'continuous available' : 'no continuous',
+        caps?.focusMode?.includes('continuous') ? 'continuous available' : 'no continuous',
       ].join(' | ');
     }
   }

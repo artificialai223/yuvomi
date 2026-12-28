@@ -414,8 +414,9 @@ export class FakeElement {
 
   /** Der 2D-Kontext von <canvas> (im Browser nur dort): drawImage ist ein
    *  No-op - die Pixel des Frames kommen ueber den __zxingDecode-Stub von
-   *  readBarcodes - und getImageData liefert leere RGBA-Daten in der
-   *  gewuenschten Groesse. */
+   *  readBarcodes. getImageData liefert ein Frame-artiges Bild (helle und
+   *  dunkle Pixel im Wechsel): ein schwarzer Puffer waere ein toter Canvas,
+   *  kein Kamerabild, und loeste die Capture-Strategie-Pruefung aus. */
   /** @param {string} kind */
   getContext(kind) {
     if (this.tagName !== 'CANVAS' || kind !== '2d') return null;
@@ -424,7 +425,22 @@ export class FakeElement {
       drawImage() {},
       /** @param {number} _x @param {number} _y @param {number} width @param {number} height */
       getImageData(_x, _y, width, height) {
-        return { data: new Uint8ClampedArray(Math.max(0, width) * Math.max(0, height) * 4), width, height };
+        const data = new Uint8ClampedArray(Math.max(0, width) * Math.max(0, height) * 4);
+        // globalThis.__fakeCanvasBlank: die naechsten N Abrufe liefern einen
+        // toten (transparenten) Canvas - fuer den Capture-Strategiewechsel.
+        const g = /** @type {any} */ (globalThis);
+        if (typeof g.__fakeCanvasBlank === 'number' && g.__fakeCanvasBlank > 0) {
+          g.__fakeCanvasBlank -= 1;
+          return { data, width, height };
+        }
+        for (let i = 0; i < data.length; i += 4) {
+          const v = ((i >> 2) & 1) ? 230 : 20;
+          data[i] = v;
+          data[i + 1] = v;
+          data[i + 2] = v;
+          data[i + 3] = 255;
+        }
+        return { data, width, height };
       },
     };
   }

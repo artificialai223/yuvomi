@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.11] - 2026-12-28
+
+### Fixed
+- **The wall tablet captures the barcode**. The v2.105.10 log showed the
+  decoder alive and 178 frames decoded at 36 ms each, yet no finding - while
+  the diagnostic panel's own plain canvas showed a sharp barcode. The
+  decoder canvas asked for `willReadFrequently`, the one difference from
+  that mirror canvas; the scan now reads through a plain 2D context first.
+  If a captured frame is blank (sampled luminance range below 8), the
+  capture rotates through `plain`, `redraw`, `attached` and `cpu` and the
+  first frame with real pixels locks the winning strategy. A capture that
+  never paints in any mode still gives up to the manual entry after ~10
+  seconds. The field panel and session log now carry the capture mode and
+  the pixel range, and the panel shows the decoder's own canvas.
+- **The camera tune reads WebKit's capability shapes**. WebKit reports
+  `zoom` and `focusDistance` as plain numbers; the tune only understood
+  `{min,max}`, so zoom stayed at 1 on the iPad. Both shapes are read now,
+  and the 2.25 s tune logs its capabilities, merged constraints and the
+  settings the track reports back (`tune`, `tune-settings` events).
+
 ## [2.105.10] - 2026-12-28
 
 ### Fixed
