@@ -171,7 +171,13 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'"],
+      // wasm-unsafe-eval: der Barcode-Scan kompiliert zxing-cpp als
+      // WebAssembly. Ohne die Direktive verweigert WebKit das Instantiieren
+      // ("Refused to create a WebAssembly object ... script-src 'self'") -
+      // das Feldprotokoll vom 28.12.2026 hat es dem Wand-iPad gefaengt.
+      // Erlaubt das Kompilieren einer geladenen wasm, oeffnet aber kein
+      // eval fuer JS.
+      scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
       styleSrc: ["'self'", "'unsafe-inline'"],
       imgSrc: ["'self'", 'data:'],
       connectSrc: ["'self'"],

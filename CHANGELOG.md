@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.10] - 2026-12-28
+
+### Fixed
+- **The wall tablet decodes**. The iPad's first diagnostic flush caught
+  the scan in the act: the camera came up - 1920x1080 at 30 fps, front
+  camera - and the decoder died at compile time half a second later. The
+  app's own Content Security Policy said `script-src 'self'`, and
+  WebKit refused to instantiate the zxing-cpp module under it. The
+  directive now also names `'wasm-unsafe-eval'`: it allows compiling a
+  fetched WebAssembly module and opens no `eval` for JavaScript. A
+  header pin (`test/test-csp-wasm.js`) guards both directions.
+
 ## [2.105.9] - 2026-12-27
 
 ### Added
