@@ -109,6 +109,14 @@ export async function renderPantry({
     bodies.push([method, path, body]);
     return { data: {} };
   };
+  // Der rohe Frame-Dump des Barcode-Scans (rawPost): zaehlt wie ein
+  // Schreibweg, antwortet mit einem Dateinamen, damit der Knopf im
+  // Diagnose-Panel seinen Erfolg-Toast sieht.
+  const rawPost = async (/** @type {string} */ path, /** @type {any} */ body) => {
+    asked.push(`POST ${path}`);
+    bodies.push(['POST', path, body]);
+    return { data: { file: `pantry-scan-frame-${bodies.length}.ppm` } };
+  };
   /** @type {any[]} */
   const opened = [];
   /** @type {any[]} */
@@ -117,7 +125,7 @@ export async function renderPantry({
   const collapsed = [];
   const kitchenTabs = await import('../public/utils/kitchen-tabs.ts');
   const restoreHooks = installGlobals({
-    __apiStub: { get, post: writer('POST'), patch: writer('PATCH'), put: writer('PUT'), delete: writer('DELETE') },
+    __apiStub: { get, post: writer('POST'), patch: writer('PATCH'), put: writer('PUT'), delete: writer('DELETE'), rawPost },
     __openModal: (/** @type {unknown} */ opts) => { opened.push(opts); },
     __undoStub: (/** @type {unknown} */ opts) => { undos.push(opts); },
     __collapseOutStub: (/** @type {FakeElement} */ el) => { collapsed.push(el); return collapse; },

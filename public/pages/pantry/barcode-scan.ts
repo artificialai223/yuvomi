@@ -534,6 +534,30 @@ export function sampledLumaRange(image: { width: number; height: number; data: A
   return { min, max };
 }
 
+/**
+ * One captured frame as a raw P6 (binary RGB) PPM: the header line, then
+ * three bytes per pixel, alpha dropped (the decoder sees RGB anyway). The
+ * frame dump posts this to /pantry/scan-frame and the server keeps it - a
+ * PPM is the one image format the frame-dump probe decodes offline without a
+ * browser, so the wall iPad's pixels reach whoever debugs the scanner as a
+ * file the engine can be run on.
+ */
+export function imageToPpm(image: { width: number; height: number; data: ArrayLike<number> }): Uint8Array {
+  const { width, height, data } = image;
+  const pixels = width * height;
+  const header = new TextEncoder().encode(`P6\n${width} ${height}\n255\n`);
+  const out = new Uint8Array(header.length + pixels * 3);
+  out.set(header, 0);
+  let o = header.length;
+  for (let i = 0; i < pixels; i += 1) {
+    out[o] = data[i * 4] ?? 0;
+    out[o + 1] = data[i * 4 + 1] ?? 0;
+    out[o + 2] = data[i * 4 + 2] ?? 0;
+    o += 3;
+  }
+  return out;
+}
+
 /** Diagnostics state the tick counts feed, read by the field panel. */
 export interface ScanDiagnostics {
   ticks: number;
@@ -562,6 +586,11 @@ export interface ScanSession {
   /** The canvas the decoder reads its pixels from, for the field panel - the
    *  panel shows this exact frame, not a separate video copy. */
   readonly frameCanvas: HTMLCanvasElement | null;
+  /** The last frame handed to the decoder, encoded as P6 PPM and posted to
+   *  /pantry/scan-frame (the panel's button, the first decode, the give-up).
+   *  Resolves true when the server stored it - the field evidence for a scan
+   *  that finds nothing. */
+  dumpFrame: () => Promise<boolean>;
 }
 
 /**
@@ -613,6 +642,29 @@ async function startScan(
   let releaseCapture: (() => void) | undefined;
   const diagnostics: ScanDiagnostics = {
     ticks: 0, frames: 0, findings: 0, lastCode: '', lastDecodeMs: 0, captureMode: '', pixelMin: 0, pixelMax: 0,
+  };
+  // The last frame the decoder saw (an ImageData is a copy, nothing keeps
+  // painting over it): the frame dump posts exactly these pixels. The tick
+  // (inside startDecoder) fills it; the dump lives here because the session
+  // hands dumpFrame to the dialog.
+  let lastImage: ImageData | null = null;
+  /**
+   * The frame dump: the exact ImageData handed to readBarcodes, as P6 PPM,
+   * to /pantry/scan-frame. Fire-and-forget - a dump that fails is a missed
+   * piece of evidence, never a scan failure - and the session log names
+   * every attempt, the file the server kept or the error that stopped it.
+   */
+  const dumpFrame = async (): Promise<boolean> => {
+    if (stopped || signal.aborted || !lastImage) return false;
+    try {
+      const res = await api.rawPost('/pantry/scan-frame', imageToPpm(lastImage), { 'Content-Type': 'application/x-ppm' });
+      const file = (res as { data?: { file?: string | null } } | null)?.data?.file ?? null;
+      diag?.note('frame-dump', { file, w: lastImage.width, h: lastImage.height });
+      return Boolean(file);
+    } catch (err) {
+      diag?.note('frame-dump-error', { message: String((err as Error | undefined)?.message ?? err).slice(0, 200) });
+      return false;
+    }
   };
 
   // The extended constraints - the camera's whole toolkit - go out in ONE
@@ -800,6 +852,9 @@ async function startScan(
       if (reportedDown) return;
       reportedDown = true;
       diag?.note('giveup', detail);
+      // The last frame of a session that never confirmed is the one worth
+      // keeping: it goes to the server before the fallback takes over.
+      void dumpFrame();
       diag?.flush('decoder-down');
       onDecoderDown?.();
     };
@@ -875,6 +930,7 @@ async function startScan(
           }
           sizeCapture(active);
           let image = readCapture(active);
+          lastImage = image;
           let range = sampledLumaRange(image);
           // A blank frame is a dead capture, not a soft barcode: after a few
           // blank frames in a row the capture rotates to the next strategy
@@ -905,6 +961,7 @@ async function startScan(
                 active = switched;
                 sizeCapture(active);
                 image = readCapture(active);
+                lastImage = image;
                 range = sampledLumaRange(image);
                 if (range.max - range.min >= BLANK_RANGE) {
                   captureLocked = true;
@@ -924,6 +981,10 @@ async function startScan(
               ms: diagnostics.lastDecodeMs, w: canvasWidth, h: canvasHeight, hits: results.length,
               mode: active.mode, px: [range.min, range.max],
             });
+            // The frame the decoder first saw: the field evidence for a scan
+            // that runs and finds nothing - the panel's button is the manual
+            // second chance at it.
+            void dumpFrame();
           }
           const code = results[0]?.text;
           if (code) {
@@ -958,6 +1019,7 @@ async function startScan(
     hasTorch,
     track,
     diagnostics,
+    dumpFrame,
     get frameCanvas() { return capture?.canvas ?? null; },
   };
 }
@@ -1003,6 +1065,7 @@ export async function openBarcodeScanModal(): Promise<void> {
   let torchBtn: HTMLButtonElement | null = null;
   let flipBtn: HTMLButtonElement | null = null;
   let diagBtn: HTMLButtonElement | null = null;
+  let dumpBtn: HTMLButtonElement | null = null;
 
   function setStage(next: Stage): void {
     stage = next;
@@ -1040,6 +1103,7 @@ export async function openBarcodeScanModal(): Promise<void> {
     if (flipBtn) flipBtn.hidden = true;
     if (torchBtn) torchBtn.hidden = true;
     if (diagBtn) diagBtn.hidden = true;
+    if (dumpBtn) dumpBtn.hidden = true;
     if (!fallbackBox) return;
     fallbackBox.hidden = false;
     const text = fallbackBox.querySelector('.barcode-scan__fallback-text');
@@ -1184,8 +1248,23 @@ export async function openBarcodeScanModal(): Promise<void> {
     if (diagCanvas) diagCanvas.hidden = !diagOpen;
     if (diagStats) diagStats.hidden = !diagOpen;
     if (diagSettings) diagSettings.hidden = !diagOpen;
+    if (dumpBtn) dumpBtn.hidden = !diagOpen;
     if (diagTimer) { clearTimeout(diagTimer); diagTimer = undefined; }
     if (diagOpen) refreshDiagnostics();
+  }
+
+  /**
+   * The panel's dump button: the frame the decoder sees RIGHT NOW goes to
+   * the server as a PPM - the manual second chance beside the automatic
+   * dumps (first decode, give-up). The toast says what happened; the
+   * session log names the file.
+   */
+  async function dumpCurrentFrame(): Promise<void> {
+    const ok = await session?.dumpFrame();
+    showToast(
+      ok ? t('extensions.pantry-scan.dumpSaved') : t('extensions.pantry-scan.dumpFailed'),
+      ok ? 'success' : 'danger',
+    );
   }
 
   async function saveScan(panel: HTMLElement): Promise<void> {
@@ -1258,6 +1337,9 @@ export async function openBarcodeScanModal(): Promise<void> {
             <canvas class="barcode-scan__diag-canvas" id="pantry-scan-diag-canvas" hidden></canvas>
             <p class="barcode-scan__diag-stats form-hint" id="pantry-scan-diag-stats" hidden></p>
             <p class="barcode-scan__diag-settings form-hint" id="pantry-scan-diag-settings" hidden></p>
+            <button type="button" class="btn btn--secondary barcode-scan__dump" id="pantry-scan-dump" hidden>
+              <i data-lucide="image-down" class="icon-sm" aria-hidden="true"></i>${t('extensions.pantry-scan.dumpFrame')}
+            </button>
             <div class="barcode-scan__fallback" id="pantry-scan-fallback" hidden>
               <i data-lucide="camera-off" class="icon-lg" aria-hidden="true"></i>
               <p class="barcode-scan__fallback-text form-hint"></p>
@@ -1328,6 +1410,7 @@ export async function openBarcodeScanModal(): Promise<void> {
       diagCanvas = body.querySelector<HTMLCanvasElement>('#pantry-scan-diag-canvas');
       diagStats = body.querySelector<HTMLElement>('#pantry-scan-diag-stats');
       diagSettings = body.querySelector<HTMLElement>('#pantry-scan-diag-settings');
+      dumpBtn = body.querySelector<HTMLButtonElement>('#pantry-scan-dump');
 
       setStage('scan');
 
@@ -1355,6 +1438,7 @@ export async function openBarcodeScanModal(): Promise<void> {
       // The field panel: the frame the decoder draws, the track's settings
       // and the tick counters - a kiosk cannot open a console.
       diagBtn?.addEventListener('click', () => toggleDiagnostics());
+      dumpBtn?.addEventListener('click', () => void dumpCurrentFrame());
 
       // The "Add" button is only created in setStage('form') - the footer is
       // rebuilt per stage. Delegated once on the durable footerEl here

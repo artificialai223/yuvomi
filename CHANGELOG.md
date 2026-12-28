@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.12] - 2026-12-28
+
+### Added
+- **The scan modal dumps frames for analysis**. The engine probes had the
+  verdict: zxing-cpp decodes the frames it is handed, yet the wall tablet
+  found nothing in 178 of them while a phone scans the same code - the
+  question is what pixels reach the decoder. The modal now posts the exact
+  `ImageData` handed to `readBarcodes`, as a P6 PPM: a "Dump frame" button
+  in the field panel, an automatic dump on the first decode and another
+  when the scan gives up. `POST /api/v1/pantry/scan-frame` writes
+  `pantry-scan-frame-<n>.ppm` into the data directory and keeps the latest
+  twelve.
+
 ## [2.105.11] - 2026-12-28
 
 ### Fixed

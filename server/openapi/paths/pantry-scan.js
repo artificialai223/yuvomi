@@ -51,6 +51,41 @@ export function pantryScanPaths() {
           + 'cap answer 400 with `reason: \'validation\'`.',
       })),
     },
+    '/api/v1/pantry/scan-frame': {
+      post: op({
+        summary: 'Dump one pantry barcode-scan camera frame',
+        tag: 'Pantry',
+        stateChanging: true,
+        requestBody: {
+          required: true,
+          description: 'Raw P6 (binary RGB) PPM: the exact ImageData the scan modal handed to the '
+            + 'decoder. A PPM is the one image format the frame-dump probe decodes offline.',
+          content: {
+            'application/x-ppm': {
+              schema: { type: 'string', format: 'binary' },
+            },
+            'application/octet-stream': {
+              schema: { type: 'string', format: 'binary' },
+            },
+          },
+        },
+        description: 'The field case the session log cannot answer: the wall iPad finds nothing '
+          + 'while the phone scans the same barcode - the log says the decoder ran, not what it '
+          + 'saw. The modal encodes the frame it handed to `readBarcodes` as raw P6 PPM and posts '
+          + 'it here; the data directory keeps the latest 12 dumps (`pantry-scan-frame-<n>.ppm`) '
+          + 'and deletes the older ones. The dump fires from the panel\'s button, the first decode '
+          + 'of a session and the give-up. Every member with Pantry access may dump - the gate is '
+          + 'the scan-settings one. An empty body, a body that is no P6 frame, a frame whose pixel '
+          + 'bytes do not fit and a body over 32 MB answer 400 (express.raw refuses the last one); '
+          + 'an in-memory database parses the frame and stores nothing.',
+        responses: {
+          200: { description: 'Frame stored (or parsed, on an in-memory database); `data.file` names it' },
+          400: { $ref: '#/components/responses/BadRequest' },
+          401: { $ref: '#/components/responses/Unauthorized' },
+          500: { $ref: '#/components/responses/InternalServerError' },
+        },
+      }),
+    },
     '/api/v1/pantry/scan-lookup/{code}': {
       get: op({
         summary: 'Look a barcode up on Open Food Facts',

@@ -7,15 +7,21 @@
  *          separation: three jobs, the token only in `publish`, foreign code
  *          only in `lint`, which has no secret and no rights, and the checksum
  *          from `prepare` checked before the edited files are used.
+ *          The workflow is OPTIONAL: a fork that does not publish to the
+ *          Umbrel catalog may delete it; every test here then skips (the
+ *          release notes and the ritual stay either way, and the guard
+ *          follows the file - present, it is held; gone, there is nothing
+ *          to hold).
  * Ausführen: npm run test:umbrel-publish-workflow
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
-const workflow = readFileSync(new URL('../.github/workflows/umbrel-publish.yml', import.meta.url), 'utf8');
-const lines = workflow.split('\n');
+const workflowUrl = new URL('../.github/workflows/umbrel-publish.yml', import.meta.url);
+const workflow = existsSync(workflowUrl) ? readFileSync(workflowUrl, 'utf8') : null;
+const lines = (workflow ?? '').split('\n');
 
 /** @param {string} text */
 const code = (text) => text.split('\n').filter((l) => !l.trimStart().startsWith('#')).join('\n');
@@ -48,7 +54,7 @@ function runsPackageCode(text) {
   return text.split('\n').some((l) => /(^|[;&|(]\s*|\b(if|then|else|do)\s+)(npm|npx|node|yarn|pnpm)\s/.test(l.trim()));
 }
 
-test('no right at the top, and the two triggers with a dry run', () => {
+test('no right at the top, and the two triggers with a dry run', { skip: workflow === null }, () => {
   assert.match(workflow, /^permissions: \{\}$/m);
   const on = workflow.slice(workflow.indexOf('\non:\n'), workflow.indexOf('\npermissions:'));
   assert.match(on, /release:\n\s+types: \[published\]/);
@@ -57,21 +63,21 @@ test('no right at the top, and the two triggers with a dry run', () => {
   assert.match(on, /\n {6}dry_run:\n(?: {8}.*\n)*? {8}type: boolean\n(?: {8}.*\n)*? {8}default: false/);
 });
 
-test('three jobs: prepare, lint, publish', () => {
+test('three jobs: prepare, lint, publish', { skip: workflow === null }, () => {
   assert.deepEqual(jobNames(), ['prepare', 'lint', 'publish']);
   for (const name of jobNames()) {
     assert.match(job(name), /\n {4}timeout-minutes: \d+\n/, `${name} needs a timeout`);
   }
 });
 
-test('the fork token is named in the job publish and nowhere else', () => {
+test('the fork token is named in the job publish and nowhere else', { skip: workflow === null }, () => {
   assert.match(job('publish'), /secrets\.UMBREL_FORK_TOKEN/);
   for (const name of ['prepare', 'lint']) {
     assert.doesNotMatch(job(name), /UMBREL_FORK_TOKEN/, `${name} must not see the fork token`);
   }
 });
 
-test('publish holds the token and runs no package code, nothing from the catalog and no checkout', () => {
+test('publish holds the token and runs no package code, nothing from the catalog and no checkout', { skip: workflow === null }, () => {
   const publish = job('publish');
   assert.match(publish, /\n {4}permissions: \{\}\n/);
   assert.match(publish, /\n {4}needs: \[prepare, lint\]\n/);
@@ -80,7 +86,7 @@ test('publish holds the token and runs no package code, nothing from the catalog
   assert.doesNotMatch(publish, /actions\/checkout@/);
 });
 
-test('publish checks the files against the checksum from prepare before the token is used', () => {
+test('publish checks the files against the checksum from prepare before the token is used', { skip: workflow === null }, () => {
   const publish = job('publish');
   assert.match(publish, /BUNDLE_SHA256: \$\{\{ needs\.prepare\.outputs\.bundle_sha256 \}\}/);
   assert.match(publish, /BASE_SHA: \$\{\{ needs\.prepare\.outputs\.base_sha \}\}/);
@@ -97,7 +103,7 @@ test('publish checks the files against the checksum from prepare before the toke
   assert.match(publish, /git status --porcelain \| grep -vE/);
 });
 
-test('lint runs the foreign code with no secret, no rights and no install scripts', () => {
+test('lint runs the foreign code with no secret, no rights and no install scripts', { skip: workflow === null }, () => {
   const lint = job('lint');
   assert.match(lint, /\n {4}permissions: \{\}\n/);
   assert.match(lint, /\n {4}needs: prepare\n/);
@@ -114,7 +120,7 @@ test('lint runs the foreign code with no secret, no rights and no install script
   assert.match(lint, /git fetch -q --depth 1 origin "\$BASE_SHA"/);
 });
 
-test('prepare edits as text: no package code, no token left in the checkout, the checksum as an output', () => {
+test('prepare edits as text: no package code, no token left in the checkout, the checksum as an output', { skip: workflow === null }, () => {
   const prepare = job('prepare');
   assert.match(prepare, /\n {4}permissions:\n {6}contents: read\n/);
   assert.equal(runsPackageCode(prepare), false, 'prepare runs no npm, npx or node');
@@ -125,7 +131,7 @@ test('prepare edits as text: no package code, no token left in the checkout, the
   assert.match(prepare, /tar -czf "\$BUNDLE" yuvomi\/umbrel-app\.yml yuvomi\/docker-compose\.yml\n/);
 });
 
-test('no expression is expanded inside a shell script', () => {
+test('no expression is expanded inside a shell script', { skip: workflow === null }, () => {
   let scriptIndent = -1;
   lines.forEach((line, i) => {
     const indent = line.length - line.trimStart().length;

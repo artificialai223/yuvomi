@@ -924,3 +924,103 @@ test("A single frame's reading is a guess: the code that appears once expires - 
     restore();
   }
 });
+
+// ---------------------------------------------------------------
+// Frame dump: the exact pixels the decoder sees, as P6 PPM
+// ---------------------------------------------------------------
+
+test('imageToPpm: the header names the frame, the pixels follow as RGB and the alpha drops', async () => {
+  const { imageToPpm } = await import('../public/pages/pantry/barcode-scan.ts');
+  const ppm = imageToPpm({ width: 2, height: 1, data: [10, 20, 30, 255, 40, 50, 60, 128] });
+  const header = String.fromCharCode(...ppm.subarray(0, 11));
+  assert.equal(header, 'P6\n2 1\n255\n', 'magic, dimensions, maxval, one newline each');
+  assert.deepEqual([...ppm.subarray(11)], [10, 20, 30, 40, 50, 60], 'three bytes per pixel, the alpha dropped');
+  assert.equal(ppm.length, 11 + 2 * 1 * 3, 'nothing else rides along');
+});
+
+test('The first decoded frame goes to the server: the field evidence for a scan that finds nothing', async () => {
+  // The wall iPad case: the decoder runs, the frame has pixels, findings stay
+  // 0. The frame the decoder FIRST saw is posted as a PPM the moment it is
+  // decoded - before the code even confirms - so the data directory holds
+  // exactly what readBarcodes was handed.
+  const restore = await fakeScanCamera({}, []);
+  const g = /** @type {any} */ (globalThis);
+  g.__zxingDecode = () => '4271433322032';
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      await new Promise((done) => globalThis.setTimeout(done, 1400));
+      assert.ok(page.asked.includes('POST /pantry/scan-frame'), 'the frame dump reached the network layer');
+      const dump = page.bodies.find((/** @type {any} */ b) => b[1] === '/pantry/scan-frame');
+      assert.ok(dump, 'the dump is one of the recorded writes');
+      const ppm = /** @type {Uint8Array} */ (dump[2]);
+      const header = String.fromCharCode(...ppm.subarray(0, 15));
+      assert.equal(header, 'P6\n640 480\n255\n', 'the frame carries the capture dimensions');
+      assert.equal(ppm.length, 15 + 640 * 480 * 3, 'the full frame follows the header');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    restore();
+  }
+});
+
+test('The give-up dumps its last frame: a session that never confirms keeps the frame that proves it', async () => {
+  // 24 throwing frames at the real cadence: the give-up fires, the manual
+  // entry takes over - and the LAST frame the decoder saw is on the server
+  // before the fallback replaces the camera.
+  const restore = await fakeScanCamera({}, []);
+  const g = /** @type {any} */ (globalThis);
+  g.__zxingDecode = () => { throw new Error('no barcode'); };
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      await new Promise((done) => globalThis.setTimeout(done, 4200));
+      const fallback = /** @type {any} */ (panel.querySelector('#pantry-scan-fallback'));
+      assert.equal(fallback.hidden, false, 'the give-up landed - the manual entry stands');
+      assert.ok(page.asked.includes('POST /pantry/scan-frame'), 'the last frame went with it');
+      const dump = page.bodies.find((/** @type {any} */ b) => b[1] === '/pantry/scan-frame');
+      assert.ok(dump, 'the dump is one of the recorded writes');
+      const ppm = /** @type {Uint8Array} */ (dump[2]);
+      assert.equal(String.fromCharCode(...ppm.subarray(0, 2)), 'P6', 'a real PPM frame');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    restore();
+  }
+});
+
+test('The panel button dumps the frame right now: one tap, one file, one toast', async () => {
+  // The manual second chance beside the automatic dumps: the button sits in
+  // the field panel, visible while the panel is open, hidden with it.
+  const restore = await fakeScanCamera({}, []);
+  const g = /** @type {any} */ (globalThis);
+  g.__zxingDecode = () => '';
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      const dumpBtn = /** @type {any} */ (panel.querySelector('#pantry-scan-dump'));
+      assert.ok(dumpBtn, 'the dump button stands in the dialog');
+      assert.equal(dumpBtn.hidden, true, 'hidden until the panel opens');
+      assert.equal(page.asked.includes('POST /pantry/scan-frame'), false, 'no dump before the button');
+      panel.querySelector('#pantry-scan-diag')?.click();
+      await new Promise((done) => globalThis.setTimeout(done, 300));
+      assert.equal(dumpBtn.hidden, false, 'the panel shows it with the frame and the counters');
+      dumpBtn.click();
+      await settle(5);
+      assert.ok(page.asked.includes('POST /pantry/scan-frame'), 'the tap posted the frame');
+      assert.deepEqual(page.toasts.at(-1), ['extensions.pantry-scan.dumpSaved', 'success'], 'the toast names the saved file');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    restore();
+  }
+});

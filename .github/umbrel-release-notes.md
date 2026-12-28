@@ -1,6 +1,6 @@
-<!-- version: 2.105.11 -->
-The wall tablet captures the barcode. With the decoder now alive, the log showed 178 decoded frames and still no finding while the panel's own canvas showed a crisp barcode: the decoder canvas used the readback-optimised 2D context. It now starts with a plain context and rotates through four capture strategies whenever a frame reads blank, reports the capture mode and pixel range in the panel and session log, and shows the decoder's exact frame. The camera tune also reads WebKit's numeric zoom and focusDistance capabilities, so the 2x zoom actually lands on the iPad, and logs the capabilities and applied settings.
+<!-- version: 2.105.12 -->
+A frame dump for the wall tablet. The engine probes settled it: zxing-cpp decodes the frames it is handed, and the tablet still finds nothing in 178 of them while a phone scans the same code - so the question is what pixels actually reach the decoder. The scan modal now posts the exact frame it hands to the decoder as a PPM image: a "Dump frame" button in the field panel, plus an automatic dump on the first decode and when the scan gives up. The server writes them into the data directory as pantry-scan-frame-<n>.ppm and keeps the latest twelve.
 
 There is nothing to prepare for this update, and the database keeps its structure.
 
-Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.11
+Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.12

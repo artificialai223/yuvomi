@@ -709,6 +709,14 @@
   align-self: center;
 }
 
+/* Der Frame-Dump-Knopf im Diagnose-Panel: die Pixel, die der Decoded so
+ * sieht, als PPM auf den Server - nur sichtbar, solange das Panel offen
+ * ist (toggleDiagnostics blendet ihn mit ein). */
+.barcode-scan__dump {
+  align-self: center;
+  margin-top: 10px;
+}
+
 /* Der Nachschlag zwischen Scan und Formular. */
 .barcode-scan__stage--progress {
   align-items: center;
