@@ -150,4 +150,48 @@ export const pantrySchemas = {
     },
     required: ['reason', 'events'],
   },
+  // The request schema of POST /pantry/scan-pool, checked by
+  // validateRequest(): the digit templates one confirmed 13-digit decode
+  // harvested from its frame. Single-digit keys only, each a 560-number
+  // zero-mean unit-rms ink vector and the fill that made the glyph eligible
+  // (the merge rule keeps the best fill per digit). The route merges into
+  // `pantry-scan-pool.json`; anything the schema refuses answers the standard
+  // `validation` 400.
+  PantryScanPoolInput: {
+    type: 'object',
+    description: 'Digit templates harvested from a confirmed 13-digit barcode: the HRI '
+      + 'glyphs of the frame, labeled by the code itself.',
+    properties: {
+      templates: {
+        type: 'object',
+        description: 'One entry per digit seen: the keys are single digits `0`-`9`. '
+          + 'A key outside `0`-`9` is refused with it - the route stores no other.',
+        additionalProperties: false,
+        patternProperties: {
+          '^[0-9]$': {
+            type: 'object',
+            properties: {
+              vec: {
+                type: 'array',
+                minItems: 560,
+                maxItems: 560,
+                items: { type: 'number' },
+                description: 'The glyph: 560 numbers (20x28 ink accumulation, zero-mean '
+                  + 'unit-rms normalized).',
+              },
+              fill: {
+                type: 'number',
+                minimum: 0,
+                maximum: 1,
+                description: 'The glyph\'s fill (ink density); the pool keeps the best fill '
+                  + 'per digit.',
+              },
+            },
+            required: ['vec', 'fill'],
+          },
+        },
+      },
+    },
+    required: ['templates'],
+  },
 };

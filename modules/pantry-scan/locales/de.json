@@ -13,6 +13,7 @@
   "cameraError": "Kamera nicht verfügbar. Code manuell eingeben:",
   "manualEntry": "Code manuell eingeben",
   "manualFallback": "Nicht erkannt? Code manuell eingeben:",
+  "hriHint": "Tipp: Barcode etwas weiter von der Kamera weg halten und mehr Licht — unscharfe Striche lesen sich aus der Entfernung besser.",
   "lookupProgress": "Produkt wird gesucht …",
   "notFound": "Produkt nicht gefunden — Angaben bitte manuell eintragen.",
   "moduleTitle": "Aus Barcode anlegen",

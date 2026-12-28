@@ -13,6 +13,7 @@
   "cameraError": "Camera unavailable. Enter the code manually:",
   "manualEntry": "Enter code manually",
   "manualFallback": "Not decoding? Enter the code manually:",
+  "hriHint": "Tip: hold the barcode a little farther from the camera and add light — blurred bars read better from a distance.",
   "lookupProgress": "Looking up product…",
   "notFound": "Product not found — enter the details manually.",
   "moduleTitle": "Add from Barcode",

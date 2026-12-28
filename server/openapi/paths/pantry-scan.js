@@ -86,6 +86,31 @@ export function pantryScanPaths() {
         },
       }),
     },
+    '/api/v1/pantry/scan-pool': {
+      get: op({
+        summary: 'Get the pantry barcode-scan template pool',
+        tag: 'Pantry',
+        description: 'The HRI digit templates the phones seeded: `pantry-scan-pool.json` in '
+          + 'the data directory, one 560-number template per digit seen so far. The '
+          + 'give-up path of the scan modal reads it to classify the kiosk\'s own HRI '
+          + 'digits when its camera cannot focus the bars close enough. A missing or '
+          + 'corrupt file answers `{}` - the modal degrades to the manual fallback. '
+          + 'Readable by every member with access to the Pantry module.',
+      }),
+      post: withValidationRefusal(op({
+        summary: 'Seed the pantry barcode-scan template pool',
+        tag: 'Pantry',
+        stateChanging: true,
+        requestBody: jsonBody('#/components/schemas/PantryScanPoolInput'),
+        description: 'On every confirmed 13-digit code the scan modal harvests the frame\'s '
+          + 'HRI glyph templates - labeled by the code zxing just proved - and posts them '
+          + 'here; best fill per digit wins, a sharper glyph replaces a weaker stored one. '
+          + 'Every member with Pantry access may seed; the wall tablet consumes with a '
+          + 'member account. A missing body, a body without `templates`, a `templates` '
+          + 'that is no object, a key outside `0`-`9`, a `vec` that is not exactly 560 '
+          + 'numbers and a `fill` outside 0..1 answer 400 with `reason: \'validation\'`.',
+      })),
+    },
     '/api/v1/pantry/scan-lookup/{code}': {
       get: op({
         summary: 'Look a barcode up on Open Food Facts',

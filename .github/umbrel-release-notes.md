@@ -1,6 +1,6 @@
-<!-- version: 2.105.12 -->
-A frame dump for the wall tablet. The engine probes settled it: zxing-cpp decodes the frames it is handed, and the tablet still finds nothing in 178 of them while a phone scans the same code - so the question is what pixels actually reach the decoder. The scan modal now posts the exact frame it hands to the decoder as a PPM image: a "Dump frame" button in the field panel, plus an automatic dump on the first decode and when the scan gives up. The server writes them into the data directory as pantry-scan-frame-<n>.ppm and keeps the latest twelve.
+<!-- version: 2.105.13 -->
+A second pair of eyes for the wall tablet. The frame dumps settled it: the tablet's front camera defocuses the printed digits below what zxing needs, while a phone scans the same code. A confirmed scan now harvests its HRI digits as glyph templates and posts them to the server, which merges them into a rescue pool; when the scan gives up, the modal reads the digits itself against that pool - bar band, glyph shapes, check-digit repair - and a hit lands in the confirm form. A miss falls back to the manual entry with a tip: hold farther, more light.
 
 There is nothing to prepare for this update, and the database keeps its structure.
 
-Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.12
+Full release notes are available at https://github.com/artificialai223/yuvomi/releases/tag/v2.105.13

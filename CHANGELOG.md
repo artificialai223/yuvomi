@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.13] - 2026-12-28
+
+### Added
+- **A confirmed scan seeds the kiosk's rescue pool**. The frame dumps had
+  the verdict: the wall tablet's front camera defocuses the printed digits
+  below what zxing needs, while a phone scans the same code. A confirmed
+  13-digit EAN-13 now harvests its HRI digit band - the code zxing just
+  proved is the label - as 20x28 glyph templates and posts them to
+  `POST /api/v1/pantry/scan-pool`. The server merges them per digit
+  (best fill wins) into `pantry-scan-pool.json` in the data directory.
+- **The give-up reads the digits itself**. When the decoder goes down, the
+  modal asks the pool and runs an HRI second pass over the last frame -
+  bar band, glyph blobs, normalized cross-correlation - repairing the
+  check digit across low-confidence readings. A hit goes straight to the
+  confirm form; a miss degrades to the manual entry with a tip: hold
+  farther, more light.
+
 ## [2.105.12] - 2026-12-28
 
 ### Added

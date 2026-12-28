@@ -59,6 +59,7 @@ import pantryScanRouter from './routes/pantry-scan.js';
 import pantryScanLookupRouter from './routes/pantry-scan-lookup.js';
 import pantryScanDiagnosticsRouter from './routes/pantry-scan-diagnostics.js';
 import pantryScanFrameRouter from './routes/pantry-scan-frame.js';
+import pantryScanPoolRouter from './routes/pantry-scan-pool.js';
 import inventoryRouter from './routes/inventory/index.js';
 import kitchenRouter from './routes/kitchen.js';
 import calendarRouter from './routes/calendar.js';
@@ -774,6 +775,7 @@ app.use('/api/v1/pantry/scan-settings', pantryScanRouter);
 app.use('/api/v1/pantry/scan-lookup', pantryScanLookupRouter);
 app.use('/api/v1/pantry/scan-diagnostics', pantryScanDiagnosticsRouter);
 app.use('/api/v1/pantry/scan-frame', pantryScanFrameRouter);
+app.use('/api/v1/pantry/scan-pool', pantryScanPoolRouter);
 app.use('/api/v1/pantry', pantryRouter);
 app.use('/api/v1/inventory', inventoryRouter);
 // Kreislauf-Zustand der vier Küchen-Tabs in einer Abfrage (utils/kitchen-tabs.ts).

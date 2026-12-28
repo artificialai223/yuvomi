@@ -425,10 +425,14 @@ export class FakeElement {
       drawImage() {},
       /** @param {number} _x @param {number} _y @param {number} width @param {number} height */
       getImageData(_x, _y, width, height) {
+        const g = /** @type {any} */ (globalThis);
+        // globalThis.__fakeCanvasHri: ein gemaltes Referenzframe (HRI-Test
+        // aus test/hri-frames.js) geht stattdessen heraus - fuer die
+        // Pool-Ernte, die echte Striche und Ziffern im Canvas braucht.
+        if (g.__fakeCanvasHri) return g.__fakeCanvasHri;
         const data = new Uint8ClampedArray(Math.max(0, width) * Math.max(0, height) * 4);
         // globalThis.__fakeCanvasBlank: die naechsten N Abrufe liefern einen
         // toten (transparenten) Canvas - fuer den Capture-Strategiewechsel.
-        const g = /** @type {any} */ (globalThis);
         if (typeof g.__fakeCanvasBlank === 'number' && g.__fakeCanvasBlank > 0) {
           g.__fakeCanvasBlank -= 1;
           return { data, width, height };

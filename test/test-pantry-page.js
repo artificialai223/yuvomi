@@ -12,6 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withPantry, batchRow, productRow } from './pantry-harness.js';
+import { hriFrame } from './hri-frames.js';
 import { settle, until } from './overview-harness/stage.js';
 import { sheet, elementOf, hasState, token, at, PHONE, DESKTOP } from './css-cascade.js';
 
@@ -583,43 +584,41 @@ test('The scan beeps: the audio context is created on open (inside the gesture),
   }
 });
 
-test('When the decoder goes down the dialog shows the manual entry: a camera that never delivers pixels counts the frames down and the fallback comes', async () => {
-  // A camera for the harness: fake stream, play() on the FakeElement. The
-  // fake clip never reaches HAVE_CURRENT_DATA, so every frame is blank -
-  // twenty-four of them (~3s at the 125ms tick) and the decoder reports down;
-  // that must not stay silent.
-  const { FakeElement } = await import('./fake-dom.js');
-  /** @type {any} */ (FakeElement.prototype).play = () => Promise.resolve();
-  const nav = /** @type {any} */ (globalThis.navigator);
-  const prevMedia = nav.mediaDevices;
-  Object.defineProperty(nav, 'mediaDevices', {
-    value: {
-      getUserMedia: async () => ({
-        getTracks: () => [],
-        getVideoTracks: () => [{ getCapabilities: () => ({}), applyConstraints: async () => {}, stop() {} }],
-      }),
-    },
-    configurable: true,
-    writable: true,
-  });
+test('When the decoder goes down the dialog shows the manual entry: frames the decoder rejects count down and the fallback comes', async () => {
+  // The kiosk rescue's front door (v2.105.13): the camera delivers pixels,
+  // the decoder rejects every frame - twenty-four at the 125ms tick and the
+  // give-up trips. The give-up dumps the last frame, asks the pool for the
+  // HRI second pass, the harness answers with an empty pool, the checkerboard
+  // yields no digits and the rescue degrades to the manual entry - the tip
+  // rides with it.
+  const restore = await fakeScanCamera({}, []);
+  const g = /** @type {any} */ (globalThis);
+  // A frame the reader rejects: unlike a blank '' frame a throw counts
+  // toward the give-up, so 24 of them trip it in ~3s.
+  g.__zxingDecode = () => { throw new Error('no barcode'); };
   try {
     await withPantry(FULL, async (page) => {
       await page.tap('.page-toolbar [data-action="scan-barcode"]');
       const { panel } = page.openDialog();
-      // 24 blank frames at real 125ms, then the give-up: the dialog shows
-      // the manual entry with the manualFallback hint. settle() is
-      // setImmediate rounds - the real timer cadence needs real time.
+      await settle(10);
+      feedPixels(panel);
+      // 24 rejected frames at real 125ms, then the give-up and its HRI
+      // second pass. settle() is setImmediate rounds - the real timer
+      // cadence needs real time.
       await new Promise((resolve) => globalThis.setTimeout(resolve, 4200));
       const box = /** @type {any} */ (panel.querySelector('#pantry-scan-fallback'));
       assert.ok(box, 'the fallback box stands in the dialog');
       assert.equal(box.hidden, false, 'it is visible - decoder down is no silent death');
       const text = /** @type {any} */ (panel.querySelector('.barcode-scan__fallback-text'));
-      assert.equal(text.textContent, 'extensions.pantry-scan.manualFallback');
+      // The hint rides behind the manual entry: the frame's HRI pass
+      // (v2.105.13) found no digits, so the rescue degraded to the fallback
+      // and the tip - farther, more light - came with it.
+      assert.equal(text.textContent, 'extensions.pantry-scan.manualFallback extensions.pantry-scan.hriHint');
+      assert.ok(page.asked.includes('/pantry/scan-pool'), 'the give-up asked the pool before it degraded');
     });
   } finally {
-    if (prevMedia === undefined) delete nav.mediaDevices;
-    else nav.mediaDevices = prevMedia;
-    delete /** @type {any} */ (FakeElement.prototype).play;
+    delete g.__zxingDecode;
+    restore();
   }
 });
 
@@ -921,6 +920,73 @@ test("A single frame's reading is a guess: the code that appears once expires - 
     });
   } finally {
     delete g.__zxingDecode;
+    restore();
+  }
+});
+
+// ---------------------------------------------------------------
+// Confirm: dump-on-confirm + the template pool harvest (v2.105.13)
+// ---------------------------------------------------------------
+
+test('A confirmed code dumps its frame and seeds the pool: the 13-digit EAN-13 posts its HRI glyphs, the UPC-A rides the dump only', async () => {
+  // The phone side of the rescue: every confirmed code dumps (the confirm
+  // frame is the one the harvest reads), and a 13-digit EAN-13 additionally
+  // harvests the frame's HRI digit band, labeled by the code zxing just
+  // proved, and posts it to /pantry/scan-pool for the kiosk to classify.
+  // The canvas carries the synthetic reference frame (test/hri-frames.js),
+  // so the harvest has real bars and digits to read.
+  const restore = await fakeScanCamera({}, []);
+  const g = /** @type {any} */ (globalThis);
+  g.__zxingDecode = () => '5060342470515';
+  g.__fakeCanvasHri = hriFrame();
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      await new Promise((done) => globalThis.setTimeout(done, 1400));
+      assert.ok(page.asked.includes('POST /pantry/scan-frame'), 'the confirm frame dumped too - not just the first decode');
+      const dumps = page.bodies.filter((/** @type {any[]} */ b) => b[1] === '/pantry/scan-frame');
+      assert.ok(dumps.length >= 1, 'the dump is recorded');
+      // The 13-digit code harvests: the pool POST went out with the glyphs.
+      const pool = page.bodies.find((/** @type {any[]} */ b) => b[1] === '/pantry/scan-pool');
+      assert.ok(pool, 'the 13-digit confirm posted to the pool');
+      const templates = /** @type {any} */ (pool[2]).templates;
+      assert.ok(templates && typeof templates === 'object', 'the body carries the templates');
+      for (const key of Object.keys(templates)) {
+        assert.match(key, /^[0-9]$/, 'one digit key per entry');
+        assert.equal(templates[key].vec.length, 560, 'the vector is 20x28');
+      }
+      assert.ok(Object.keys(templates).length >= 8, 'the digits of the code made it in');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    delete g.__fakeCanvasHri;
+    restore();
+  }
+});
+
+test('A 12-digit UPC-A confirms without a pool seed: only the 13-digit EAN-13 feeds the kiosk', async () => {
+  const restore = await fakeScanCamera({}, []);
+  const g = /** @type {any} */ (globalThis);
+  g.__zxingDecode = () => '427143332203';
+  // The same harvestable frame as the EAN-13 test: the frame could seed the
+  // pool, but the 12-digit code has no 13th digit to label it with.
+  g.__fakeCanvasHri = hriFrame();
+  try {
+    await withPantry(FULL, async (page) => {
+      await page.tap('.page-toolbar [data-action="scan-barcode"]');
+      const { panel } = page.openDialog();
+      await settle(10);
+      feedPixels(panel);
+      await new Promise((done) => globalThis.setTimeout(done, 1400));
+      assert.ok(page.asked.includes('POST /pantry/scan-frame'), 'the dump rides any confirm');
+      assert.equal(page.asked.includes('POST /pantry/scan-pool'), false, 'a UPC-A has no 13th digit to label - no seed');
+    });
+  } finally {
+    delete g.__zxingDecode;
+    delete g.__fakeCanvasHri;
     restore();
   }
 });

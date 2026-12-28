@@ -78,6 +78,7 @@ import { readOnly } from './common.ts';
 import { loadPantry } from './data.ts';
 import { renderFilters } from './views/filters.ts';
 import type { PantryItemPayload } from './types.ts';
+import { harvestTemplates, readCodeFromFrame } from './hri-ocr.ts';
 
 // --------------------------------------------------------
 // Open Food Facts
@@ -591,6 +592,12 @@ export interface ScanSession {
    *  Resolves true when the server stored it - the field evidence for a scan
    *  that finds nothing. */
   dumpFrame: () => Promise<boolean>;
+  /** Dump-on-confirm + template pool harvest: the frame dump fires on every
+   *  confirmed code (the confirm frame is the one the HRI harvest reads), and
+   *  a 13-digit EAN-13 additionally seeds /pantry/scan-pool with its HRI glyph
+   *  templates, labeled by the code itself. Best-effort: a harvest that finds
+   *  nothing is a missed seed, never a scan failure. */
+  harvestCode: (code: string) => Promise<void>;
 }
 
 /**
@@ -664,6 +671,27 @@ async function startScan(
     } catch (err) {
       diag?.note('frame-dump-error', { message: String((err as Error | undefined)?.message ?? err).slice(0, 200) });
       return false;
+    }
+  };
+  /**
+   * Dump-on-confirm + pool harvest, run when a code confirms - before
+   * stop() disarms the dump guard. The confirmed frame is the last frame
+   * the decoder saw, exactly what the HRI harvest reads: it dumps like any
+   * other, and a 13-digit EAN-13 additionally seeds the template pool with
+   * the frame's HRI glyphs, labeled by the code zxing just proved. Every
+   * part is fire-and-forget - the pool POST is the phone's contribution to
+   * the kiosk's rescue, and a failed one is a missed seed.
+   */
+  const harvestCode = async (code: string): Promise<void> => {
+    void dumpFrame();
+    if (!lastImage || !/^\d{13}$/.test(code)) return;
+    try {
+      const templates = harvestTemplates(lastImage, code);
+      const count = Object.keys(templates).length;
+      diag?.note('pool-harvest', { code, templates: count });
+      if (count) await api.post('/pantry/scan-pool', { templates });
+    } catch (err) {
+      diag?.note('pool-harvest-error', { message: String((err as Error | undefined)?.message ?? err).slice(0, 200) });
     }
   };
 
@@ -856,7 +884,33 @@ async function startScan(
       // keeping: it goes to the server before the fallback takes over.
       void dumpFrame();
       diag?.flush('decoder-down');
-      onDecoderDown?.();
+      // The HRI rescue before the fallback: zxing could not focus the bars
+      // (the kiosk case), but the digits under them may still read. The pool
+      // the phones seeded classifies them and the check digit repairs the
+      // low-confidence readings - the manual fallback only shows when that
+      // fails too. An unreachable pool, an empty pool or a frame without a
+      // readable digit band degrades to the fallback, never to a throw.
+      if (!lastImage) {
+        onDecoderDown?.();
+        return;
+      }
+      const frame = lastImage;
+      void (async () => {
+        let code: string | null = null;
+        try {
+          const res = await api.get('/pantry/scan-pool');
+          code = readCodeFromFrame(frame, (res as { data?: unknown } | null)?.data ?? {});
+        } catch {
+          code = null;
+        }
+        if (code) {
+          diag?.note('hri-code', { code });
+          onCode(code);
+        } else {
+          diag?.note('hri-code', { code: null });
+          onDecoderDown?.();
+        }
+      })();
     };
     const noteBlankFrame = (): void => {
       blankFrames += 1;
@@ -1020,6 +1074,7 @@ async function startScan(
     track,
     diagnostics,
     dumpFrame,
+    harvestCode,
     get frameCanvas() { return capture?.canvas ?? null; },
   };
 }
@@ -1098,7 +1153,7 @@ export async function openBarcodeScanModal(): Promise<void> {
     if (window.lucide && footerEl) window.lucide.createIcons({ el: footerEl });
   }
 
-  function showFallback(message: string): void {
+  function showFallback(message: string, hint?: string): void {
     if (cameraBox) cameraBox.hidden = true;
     if (flipBtn) flipBtn.hidden = true;
     if (torchBtn) torchBtn.hidden = true;
@@ -1107,7 +1162,7 @@ export async function openBarcodeScanModal(): Promise<void> {
     if (!fallbackBox) return;
     fallbackBox.hidden = false;
     const text = fallbackBox.querySelector('.barcode-scan__fallback-text');
-    if (text) text.textContent = message;
+    if (text) text.textContent = hint ? `${message} ${hint}` : message;
     const input = fallbackBox.querySelector<HTMLInputElement>('#pantry-scan-code');
     if (input) {
       input.value = foundCode;
@@ -1125,6 +1180,9 @@ export async function openBarcodeScanModal(): Promise<void> {
     foundCode = code;
     diag.note('code', { code, source });
     beep();
+    // Dump-on-confirm + pool harvest: both read the last frame, and stop()
+    // would disarm the dump guard - harvestCode runs before it.
+    void session?.harvestCode(code);
     session?.stop();
     session = null;
     setStage('progress');
@@ -1151,7 +1209,7 @@ export async function openBarcodeScanModal(): Promise<void> {
     session?.stop();
     session = null;
     try {
-      const scanned = await startScan(videoEl, (code) => void handleCode(code), flipSignal.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback')), diag);
+      const scanned = await startScan(videoEl, (code) => void handleCode(code), flipSignal.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback'), t('extensions.pantry-scan.hriHint')), diag);
       if (!dialogOpen) { scanned.stop(); return; } // the dialog is already closed
       session = scanned;
       if (scanned.hasTorch && torchBtn) torchBtn.hidden = false;
@@ -1451,7 +1509,7 @@ export async function openBarcodeScanModal(): Promise<void> {
 
       // The camera runs as soon as the markup is in the document.
       if (videoEl) {
-        void startScan(videoEl, (code) => void handleCode(code), lifecycle.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback')), diag).then((scanned) => {
+        void startScan(videoEl, (code) => void handleCode(code), lifecycle.signal, facing, () => showFallback(t('extensions.pantry-scan.manualFallback'), t('extensions.pantry-scan.hriHint')), diag).then((scanned) => {
           session = scanned;
           if (scanned.hasTorch && torchBtn && stage === 'scan') {
             torchBtn.hidden = false;
