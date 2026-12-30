@@ -1,0 +1,22 @@
+{
+  "frames": [
+    {
+      "file": "frame15.ppm",
+      "w": 1080,
+      "h": 1920,
+      "orientation": "portrait",
+      "code": "6003770007488",
+      "failureClass": "sliver-contamination",
+      "notes": "Bright shelf label; bar band ends y~1233, digits y1234..1310, table-edge artifact below the digits and a solid dark rect at the band lead (x199..246, not the digit 6). Pre-fix the harvest slivers (bar tails, w=4..6) won the 0/3/4/8 slots and the field readback was 4033370004480. The keep-gate width floor (w>=12) leaves templates [0,4,7], all real digits."
+    },
+    {
+      "file": "frame16.ppm",
+      "w": 1920,
+      "h": 1080,
+      "orientation": "landscape",
+      "code": null,
+      "failureClass": "tilt-rescue-ghmax",
+      "notes": "Dark kiosk frame (luma mean 61.8); bars x1080..1560 y231..600, HRI digits x1602..1900 y642..803 tilted (true slope ~ -0.42..-0.48). The run gate merges digits+smear+shadow into one 468-row run, busting the 160-row blob gate; cand276 (fit slope -0.414) plus the band rescue (160-row window slid to sb rows 523..682) is the path that passes. True code unknown - the frame exercises rescue + ghMax + the spread gate, not readback."
+    }
+  ]
+}

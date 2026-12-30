@@ -78,7 +78,12 @@ import { readOnly } from './common.ts';
 import { loadPantry } from './data.ts';
 import { renderFilters } from './views/filters.ts';
 import type { PantryItemPayload } from './types.ts';
-import { harvestTemplates, readCodeFromFrame } from './hri-ocr.ts';
+import {
+  harvestTemplates,
+  readCodeFromFrame,
+  setHriTrace,
+  hriTraceDump,
+} from './hri-ocr.ts';
 
 // --------------------------------------------------------
 // Open Food Facts
@@ -312,6 +317,11 @@ const DIAG_MAX_EVENTS = 400;
  *  the fiftieth copy of it is noise. */
 const DIAG_THROW_SAMPLES = 2;
 const DIAG_THROW_MESSAGES = 8;
+
+/** HRI trace lines per event: a full engine run is tens of lines (election,
+ *  shear, rescue, blobs); the cap keeps a pathological candidate storm from
+ *  bloating the flush. */
+const DIAG_HRI_TRACE_LINES = 120;
 
 interface ScanDiagEvent {
   t: number;
@@ -674,6 +684,25 @@ async function startScan(
     }
   };
   /**
+   * One HRI engine call with the engine trace on: the lines ride the session
+   * log as a single capped event, so a field failure - harvest 0, a wrong
+   * readback - is diagnosable from the log alone, no frame dump needed. The
+   * trace is off again whether the call returns or throws.
+   */
+  const tracedHri = <T>(where: string, data: Record<string, unknown>, fn: () => T): T => {
+    setHriTrace(true);
+    try {
+      return fn();
+    } finally {
+      diag?.note('hri-trace', {
+        where,
+        ...data,
+        lines: hriTraceDump().slice(-DIAG_HRI_TRACE_LINES),
+      });
+      setHriTrace(false);
+    }
+  };
+  /**
    * Dump-on-confirm + pool harvest, run when a code confirms - before
    * stop() disarms the dump guard. The confirmed frame is the last frame
    * the decoder saw, exactly what the HRI harvest reads: it dumps like any
@@ -686,7 +715,7 @@ async function startScan(
     void dumpFrame();
     if (!lastImage || !/^\d{13}$/.test(code)) return;
     try {
-      const templates = harvestTemplates(lastImage, code);
+      const templates = tracedHri('harvest', { code }, () => harvestTemplates(lastImage, code));
       const count = Object.keys(templates).length;
       diag?.note('pool-harvest', { code, templates: count });
       if (count) await api.post('/pantry/scan-pool', { templates });
@@ -899,7 +928,8 @@ async function startScan(
         let code: string | null = null;
         try {
           const res = await api.get('/pantry/scan-pool');
-          code = readCodeFromFrame(frame, (res as { data?: unknown } | null)?.data ?? {});
+          const pool = (res as { data?: unknown } | null)?.data ?? {};
+          code = tracedHri('readback', {}, () => readCodeFromFrame(frame, pool));
         } catch {
           code = null;
         }

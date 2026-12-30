@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.105.14] - 2026-12-30
+
+### Fixed
+- **The harvest seeds real digits**. The field-test harvest had seeded five
+  templates of which three were bar tails and shadow streaks - one module
+  wide, sitting at digit-pitch positions on the defocused label - and the
+  kiosk's readback classified against them. A digit-width floor (12 px, the
+  narrowest real digit at the reference scale) now guards the harvest, and
+  the band election counts glyph-shaped runs instead of raw ink density, so
+  a band-edge trim can no longer outscore the digits.
+- **Tilted labels read**. The wall tablet's perspective fuses the glyph row
+  into one continuous diagonal band. The tilt fit shears the band
+  horizontal, a gate-sized window slides across whatever the run gate
+  merged, and the blob-height cap scales with the band instead of clipping
+  it - the dumped frame's 468-row fusion rescues to a 160-row window with
+  all fourteen blobs.
+
+### Added
+- **The engine logs its own decisions**. Every harvest and give-up readback
+  runs with the HRI trace on; the decision trail (bar band, candidates,
+  election, shear, rescue, blobs) rides the scan diagnostics log as one
+  capped event - a field failure is diagnosable from the log alone, no
+  frame dump needed. The two dumped frames that cracked the case join the
+  test suite as a fixture corpus with a manifest, and
+  `scripts/probe-hri-frames.mjs` runs any of them through the engine with
+  the trace printed.
+
 ## [2.105.13] - 2026-12-28
 
 ### Added
